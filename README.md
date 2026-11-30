@@ -28,7 +28,7 @@ CV Checkers is a browser-based checkers (draughts) game that uses **MediaPipe Ha
 - **Real-time feedback** — on-screen cursor, debug panel, and status indicators
 - **Smooth cursor** — adaptive smoothing for natural hand movement
 - **Responsive** — works on desktop and tablet browsers
-- **No dependencies** — pure HTML, CSS, and JavaScript
+- **No build step** — pure HTML, CSS, and JavaScript (MediaPipe loads from a CDN)
 
 ---
 
@@ -119,7 +119,7 @@ CV Checkers — bu **MediaPipe Hands** yordamida barmoqlaringizni real vaqtda ku
 - **To'liq shashka qoidalari** — majburiy urish, damka bo'lish, ko'p marta urish
 - **Damkalar** — toj kiydirilgan damkalar orqaga ham yura oladi
 - **Silliq kursor** — moslashuvchan tekislash tabiiy harakat uchun
-- **Hech qanday kutubxona kerak emas** — sof HTML, CSS va JavaScript
+- **Build talab qilinmaydi** — sof HTML, CSS va JavaScript (MediaPipe CDN orqali yuklanadi)
 
 ---
 
