@@ -1,0 +1,9 @@
+{
+  "name": "cv-checkers",
+  "private": true,
+  "description": "Qo'l bilan boshqariladigan shashka (MediaPipe Hands). Hech qanday kutubxona o'rnatish shart emas.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/"
+  }
+}

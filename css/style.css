@@ -1,0 +1,1696 @@
+:root {
+  --bg: #f4efe5;
+  --panel: #ffffff;
+  --board-light: #eed6ae;
+  --board-dark: #a97650;
+  --text: #1f2328;
+  --muted: #57606a;
+  --accent: #0a7cff;
+  --danger: #c92c2c;
+  --ok: #1f883d;
+  --line: #d0d7de;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+  color: var(--text);
+  background: radial-gradient(circle at 25% 10%, #fbf9f5 0%, var(--bg) 52%, #e9e1d4 100%);
+}
+
+.hidden {
+  display: none !important;
+}
+
+button {
+  font: inherit;
+}
+
+/* ---------- Boshlang'ich ekran: "Ko'zgu" ----------
+   Yong'och ramkali katta kamera oynasi — qo'l aynan shu yerda paydo bo'ladi.
+   Kamera yoqilgach oyna jonli tasvirga aylanadi va qadamlar bajarilgan sari belgilanadi. */
+
+::selection {
+  background: #4d2c17;
+  color: #f1dfbf;
+}
+
+:focus-visible {
+  outline: 3px solid #d99a3e;
+  outline-offset: 3px;
+}
+
+.start {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr);
+  align-items: center;
+  gap: clamp(32px, 5vw, 80px);
+  padding: clamp(24px, 5vw, 72px) clamp(20px, 5vw, 80px);
+  max-width: 1440px;
+  margin: 0 auto;
+}
+
+/* Oyna */
+.mirror {
+  position: relative;
+  padding: clamp(14px, 2vw, 28px);
+  padding-bottom: clamp(34px, 4vw, 48px);
+  border-radius: 14px;
+  background:
+    repeating-linear-gradient(96deg, rgba(255, 255, 255, 0) 0 9px, rgba(0, 0, 0, 0.08) 9px 11px, rgba(255, 255, 255, 0) 11px 19px),
+    linear-gradient(135deg, #7b4a29 0%, #4d2c17 48%, #6d4123 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.35),
+    0 28px 60px rgba(60, 30, 10, 0.32);
+}
+
+.mirror-glass {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border-radius: 6px;
+  overflow: hidden;
+  background: radial-gradient(80% 70% at 50% 45%, #2b231b 0%, #15110d 70%, #0d0a08 100%);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6), inset 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+
+.mirror-video,
+.mirror-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+  opacity: 0;
+  transition: opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1), filter 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+  filter: blur(12px);
+}
+
+.mirror-video {
+  filter: blur(12px) saturate(0.85);
+}
+
+.mirror.live .mirror-video {
+  opacity: 0.72;
+  filter: blur(0) saturate(0.85);
+}
+
+.mirror.live .mirror-canvas {
+  opacity: 1;
+  filter: none;
+}
+
+/* Qo'l namunasi: MediaPipe nuqtalari bilan bir xil skelet — kamera aynan shuni chizadi. */
+.mirror-guide {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transition: opacity 0.5s ease;
+}
+
+.mirror.live .mirror-guide {
+  opacity: 0.22;
+}
+
+.mirror.found .mirror-guide {
+  opacity: 0;
+}
+
+.mirror-state {
+  position: absolute;
+  top: 16px;
+  left: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #d8c3a0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.mirror-state::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #8a7a66;
+}
+
+.mirror.live .mirror-state::before {
+  background: #e0453a;
+  box-shadow: 0 0 0 4px rgba(224, 69, 58, 0.25);
+}
+
+/* Qadamlar barmoqlar ustida, kamera yoqilgach esa pastki qatorda. */
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.step {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #f1dfbf;
+  font-size: clamp(13px, 1.3vw, 17px);
+  font-weight: 600;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  transition: left 0.6s cubic-bezier(0.16, 1, 0.3, 1), top 0.6s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.4s ease;
+}
+
+.step-num {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #eed6ae;
+  color: #2a1810;
+  font-size: 15px;
+  font-weight: 800;
+  text-shadow: none;
+  transition: background 0.3s ease, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.step-num svg {
+  width: 16px;
+  height: 16px;
+  display: none;
+}
+
+/* Belgilar skelet chiziqlari ustiga tushmasin: 1 — barmoq uchlari yonida, 2 — chimchish halqasining chapida, 3 — pastda. */
+.step:nth-child(1) { left: 62%; top: 22%; }
+.step:nth-child(2) { left: 5%; top: 52%; }
+.step:nth-child(3) { left: 5%; top: 80%; }
+
+/* Kamera yoqilgach qadamlar oyna pastida bir qatorga tushadi (qo'l butun oynada harakatlanadi). */
+.mirror.live .steps,
+.mirror.compact .steps {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 14px;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  padding: 0 12px;
+}
+
+.mirror.live .step,
+.mirror.compact .step {
+  position: static;
+  white-space: nowrap;
+}
+
+.mirror.live .step:not(.done):not(.current) {
+  opacity: 0.55;
+}
+
+.step.done .step-num {
+  background: #5fa36b;
+  color: #0f2413;
+  transform: scale(1.12);
+}
+
+.step.done .step-num span { display: none; }
+.step.done .step-num svg { display: block; }
+
+.step.current .step-num {
+  box-shadow: 0 0 0 4px rgba(238, 214, 174, 0.35);
+}
+
+/* Ramka pastidagi tugma */
+.mirror-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  transform: translateY(50%);
+  display: flex;
+  justify-content: center;
+}
+
+.rail-btn {
+  border: 2px solid #2a1810;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f6e4c3 0%, #eed6ae 100%);
+  color: #2a1810;
+  font-size: clamp(17px, 1.6vw, 21px);
+  font-weight: 800;
+  padding: 16px 38px;
+  cursor: pointer;
+  box-shadow: 0 10px 22px rgba(40, 20, 8, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.rail-btn:hover {
+  background: linear-gradient(180deg, #fbeed4 0%, #f2ddb8 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 14px 26px rgba(40, 20, 8, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.rail-btn:active {
+  transform: translateY(1px);
+  box-shadow: 0 6px 12px rgba(40, 20, 8, 0.35);
+}
+
+.rail-btn:disabled {
+  cursor: progress;
+  opacity: 0.8;
+  transform: none;
+}
+
+/* Matn ustuni */
+.start-copy {
+  display: grid;
+  gap: 0;
+  align-content: center;
+}
+
+.wordmark {
+  margin: 0;
+  font-family: "Bodoni 72", "Didot", "Bodoni MT", Georgia, serif;
+  font-weight: 700;
+  font-size: clamp(56px, 7.2vw, 104px);
+  line-height: 0.9;
+  letter-spacing: -0.02em;
+  color: #1c1712;
+}
+
+.descriptor {
+  margin: 14px 0 0;
+  font-size: clamp(17px, 1.5vw, 21px);
+  color: #5a4632;
+}
+
+.promise {
+  margin: 28px 0 0;
+  max-width: 34ch;
+  font-size: clamp(16px, 1.35vw, 19px);
+  line-height: 1.55;
+  color: #3d3025;
+}
+
+.modes {
+  margin: 32px 0 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.modes legend {
+  margin-bottom: 10px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #5a4632;
+}
+
+.mode-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 12px;
+  align-items: center;
+  text-align: left;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 2px solid #c9a67e;
+  background: #fbf6ec;
+  color: #1c1712;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.mode-card:hover {
+  border-color: #7b4a29;
+}
+
+.mode-card.selected {
+  border-color: #2a1810;
+  background: #2a1810;
+  color: #f1dfbf;
+}
+
+.mode-num {
+  grid-row: span 2;
+  font-family: "Bodoni 72", "Didot", "Bodoni MT", Georgia, serif;
+  font-size: 44px;
+  line-height: 1;
+}
+
+.mode-card strong {
+  font-size: 17px;
+}
+
+.mode-card .mode-desc {
+  font-size: 13.5px;
+  line-height: 1.35;
+  opacity: 0.85;
+}
+
+/* Bir kishi: raqib, rang va daraja tanlovi */
+.solo-options {
+  margin: 14px 0 0;
+  display: grid;
+  gap: 10px;
+}
+
+body[data-play="two"] #soloOptions,
+body[data-play="online"] #soloOptions,
+body[data-play="self"] #twoOptions,
+body[data-play="computer"] #twoOptions,
+body:not([data-opponent="computer"]) .computer-only,
+body:not([data-play="online"]) .online-only {
+  display: none;
+}
+
+.opt-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.opt-label {
+  min-width: 84px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #5a4632;
+}
+
+.opt {
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 2px solid #c9a67e;
+  background: #fbf6ec;
+  color: #1c1712;
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.opt:hover {
+  border-color: #7b4a29;
+}
+
+.opt.selected {
+  border-color: #2a1810;
+  background: #2a1810;
+  color: #f1dfbf;
+}
+
+.opt-level {
+  min-width: 40px;
+  padding: 7px 0;
+}
+
+/* Ikki kishi: "Bir kamerada" / "Online" va online taklif paneli */
+.two-options [hidden] {
+  display: none;
+}
+
+.lobby {
+  display: grid;
+  gap: 10px;
+}
+
+.invite-card {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #f1e4cc;
+  color: #2a1810;
+  font-weight: 600;
+}
+
+.lobby-btn {
+  justify-self: start;
+  padding: 10px 18px;
+  border-radius: 10px;
+  border: 2px solid #2a1810;
+  background: #2a1810;
+  color: #f1dfbf;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lobby-btn:hover {
+  background: #4a2c1a;
+}
+
+.room-box {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 2px dashed #c9a67e;
+  background: #fbf6ec;
+}
+
+.room-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #5a4632;
+}
+
+.room-code {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 24px;
+  letter-spacing: 0.16em;
+  color: #2a1810;
+}
+
+.room-link {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid #c9a67e;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #3d3025;
+  font-size: 13px;
+}
+
+.room-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.join-input {
+  width: 10ch;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 2px solid #c9a67e;
+  background: #ffffff;
+  color: #1c1712;
+  font: 600 15px ui-monospace, Menlo, Consolas, monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.lobby-status {
+  margin: 0;
+  min-height: 1.4em;
+  font-size: 14px;
+  color: #5a4632;
+}
+
+.online-note {
+  margin: 0;
+  font-size: 13px;
+  color: #6b5743;
+}
+
+.trust {
+  margin: 26px 0 0;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 15px;
+  line-height: 1.45;
+  color: #3d3025;
+}
+
+.trust svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+}
+
+.error {
+  min-height: 0;
+  margin-top: 16px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--danger);
+}
+
+.error:empty {
+  display: none;
+}
+
+.dev-note {
+  margin: 22px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #6b5a47;
+}
+
+.dev-note code {
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+  background: #efe4d0;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+/* Tor ekran: nom va rejim tanlovi tepada, undan keyin oyna va tugma, tushuntirish pastda. */
+@media (max-width: 900px) {
+  .start {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
+
+  .start-copy {
+    display: contents;
+  }
+
+  .wordmark { order: 1; }
+  .descriptor { order: 2; margin-top: -12px; }
+  .modes { order: 3; margin-top: 0; }
+  .solo-options { order: 3; }
+  .mirror { order: 4; margin-bottom: 34px; }
+  .error { order: 5; margin-top: 0; }
+  .promise { order: 6; margin-top: 0; }
+  .trust { order: 7; margin-top: 0; }
+  .dev-note { order: 8; margin-top: 0; }
+
+  /* Kichik oynada belgilar barmoqlar ustiga tushmasin — pastki qatorga. */
+  .steps {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 12px;
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    padding: 0 10px;
+  }
+
+  .step {
+    position: static;
+    white-space: nowrap;
+  }
+
+  .step-num {
+    width: 24px;
+    height: 24px;
+    font-size: 13px;
+  }
+
+  /* Qo'l namunasi oynaning yuqori qismida, belgilar uchun pastda joy qoladi. */
+  .mirror-guide {
+    top: 4%;
+    height: 58%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mirror-video,
+  .mirror-canvas,
+  .step,
+  .step-num,
+  .mirror-guide {
+    transition: none;
+  }
+}
+
+/* ---------- O'yin ekrani (fokus rejimi) ---------- */
+
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px 22px;
+}
+
+.topbar {
+  width: min(100%, 1180px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: rgba(255, 255, 255, 0.86);
+  border-radius: 12px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+  padding: 8px 12px;
+}
+
+.turn-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.turn-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid #222;
+  background: #fff;
+}
+
+.turn-badge[data-turn="b"] .turn-dot {
+  background: #222;
+}
+
+.status-line {
+  flex: 1 1 260px;
+  min-height: 20px;
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mode-switch {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.mode-switch button {
+  border: 0;
+  background: #f6f8fa;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.mode-switch button + button {
+  border-left: 1px solid var(--line);
+}
+
+.mode-switch button.selected {
+  background: #2a1810;
+  color: #f1dfbf;
+}
+
+.opponent-tag {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f1e4cc;
+  color: #5a4632;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.opponent-tag[hidden] {
+  display: none;
+}
+
+/* Online: yuqori paneldagi ulanish nuqtasi (yashil — ulangan, sariq — kutilmoqda, qizil — uzildi) */
+.opponent-tag[data-net]:not([data-net=""])::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  background: #d9a23e;
+}
+
+.opponent-tag[data-net="connected"]::before {
+  background: #3f9a53;
+}
+
+.opponent-tag[data-net="lost"]::before,
+.opponent-tag[data-net="failed"]::before {
+  background: #c0392b;
+}
+
+/* Online: "Aloqa uzildi" oynasi taxta ustida */
+.net-notice {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(88%, 430px);
+  padding: 16px 18px;
+  border-radius: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.62);
+  background: rgba(24, 31, 40, 0.94);
+  color: #ffffff;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.45;
+  z-index: 60;
+}
+
+.net-notice p {
+  margin: 0 0 12px;
+}
+
+.net-notice-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.net-notice-actions button {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  background: #f1dfbf;
+  color: #2a1810;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.net-notice-actions button + button {
+  background: transparent;
+  color: #ffffff;
+}
+
+.secondary-btn,
+.icon-btn {
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f6f8fa;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.icon-btn {
+  min-width: 36px;
+  padding: 6px 8px;
+}
+
+.secondary-btn:hover,
+.icon-btn:hover {
+  background: #eaeef2;
+}
+
+.icon-btn.off {
+  opacity: 0.55;
+}
+
+.stage {
+  width: min(100%, 1180px);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 22px;
+}
+
+body[data-mode="1"] .player-cam {
+  display: none;
+}
+
+.player-cam {
+  flex: 0 1 230px;
+  min-width: 150px;
+}
+
+.board-area {
+  /* Taxta ekran balandligiga sig'adi: tepadagi panel va koordinatalar uchun joy qoldiriladi. */
+  flex: 0 1 auto;
+  width: min(700px, calc(100vh - 120px));
+  max-width: 100%;
+}
+
+/* Musobaqa taxtasi: yong'oq daraxtidan qalin yog'och ramka. */
+.board-frame {
+  width: 100%;
+  position: relative;
+  margin: 0 auto;
+  padding: 5%;
+  border-radius: 8px;
+  container-type: inline-size;
+  background:
+    repeating-linear-gradient(96deg, rgba(255, 255, 255, 0) 0 9px, rgba(0, 0, 0, 0.07) 9px 11px, rgba(255, 255, 255, 0) 11px 19px),
+    linear-gradient(135deg, #7b4a29 0%, #4d2c17 48%, #6d4123 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.35),
+    0 16px 36px rgba(0, 0, 0, 0.28);
+}
+
+.board-wrap {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  position: relative;
+  margin: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  border: 1px solid #2c180b;
+  background: #2f241c;
+  container-type: inline-size;
+}
+
+#board {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  user-select: none;
+  touch-action: none;
+}
+
+.square {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+/* Zarang (och) va yong'oq (to'q) kataklari, yengil yog'och tolalari bilan. */
+.square.light {
+  background-color: var(--board-light);
+  background-image: repeating-linear-gradient(100deg, rgba(150, 100, 50, 0) 0 7px, rgba(150, 100, 50, 0.07) 7px 8px, rgba(150, 100, 50, 0) 8px 15px);
+}
+
+.square.dark {
+  background-color: var(--board-dark);
+  background-image: repeating-linear-gradient(100deg, rgba(60, 30, 10, 0) 0 6px, rgba(60, 30, 10, 0.1) 6px 7px, rgba(60, 30, 10, 0) 7px 13px);
+}
+
+/* Harf va raqamlar musobaqa taxtasidagidek yog'och ramkada: tepada va pastda harflar,
+   chapda va o'ngda raqamlar. */
+.frame-labels {
+  position: absolute;
+  display: grid;
+  pointer-events: none;
+  user-select: none;
+  color: #f1dfbf;
+  font-weight: 700;
+  font-size: max(10px, 2.7cqw);
+  line-height: 1;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.55);
+}
+
+.frame-labels span {
+  display: grid;
+  place-items: center;
+}
+
+.frame-labels.files {
+  left: 5%;
+  right: 5%;
+  height: 5%;
+  grid-template-columns: repeat(8, 1fr);
+}
+
+.frame-labels.files.top { top: 0; }
+.frame-labels.files.bottom { bottom: 0; }
+
+.frame-labels.ranks {
+  top: 5%;
+  bottom: 5%;
+  width: 5%;
+  grid-template-rows: repeat(8, 1fr);
+}
+
+.frame-labels.ranks.left { left: 0; }
+.frame-labels.ranks.right { right: 0; }
+
+/* Kursor ostidagi katak: alohida qatlam, transform bilan siljiydi (kataklar qayta chizilmaydi). */
+.hover-mark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 12.5%;
+  height: 12.5%;
+  display: none;
+  box-shadow: inset 0 0 0 3px rgba(10, 124, 255, 0.7);
+  pointer-events: none;
+  z-index: 4;
+  will-change: transform;
+}
+
+.square.grabbed-origin {
+  box-shadow: inset 0 0 0 4px rgba(255, 180, 0, 0.95);
+}
+
+.square.valid-target::after {
+  content: "";
+  z-index: 3;
+  width: 24%;
+  height: 24%;
+  border-radius: 50%;
+  background: rgba(10, 124, 255, 0.58);
+  position: absolute;
+}
+
+/* Oxirgi yurish: qayerdan va qayerga (kompyuter yoki do'st yurishini ko'rish oson). */
+.square.dark.last-move {
+  background-color: #c0904e;
+}
+
+/* Urish majburiy: ura oladigan donalar qizil halqa bilan. */
+.square.must-capture::before {
+  content: "";
+  position: absolute;
+  width: 84%;
+  height: 84%;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px rgba(201, 44, 44, 0.9), 0 0 14px rgba(201, 44, 44, 0.45);
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* Ketma-ket urish: davom ettiradigan dona. */
+.square.chain-at {
+  box-shadow:
+    inset 0 0 0 4px rgba(255, 180, 0, 0.95),
+    inset 0 0 26px rgba(255, 180, 0, 0.4);
+}
+
+/* Turk zarbasi: urilgan donalar yurish tugaguncha taxtada xira turadi. */
+.square.captured .piece {
+  opacity: 0.38;
+}
+
+.square.captured::after {
+  content: "×";
+  position: absolute;
+  font: 700 clamp(22px, 4.4vw, 44px)/1 system-ui, sans-serif;
+  color: rgba(201, 44, 44, 0.9);
+  z-index: 3;
+  pointer-events: none;
+}
+
+.piece {
+  width: 88%;
+  height: 88%;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  position: relative;
+  z-index: 2;
+}
+
+/* Taxtadagi figuralarda CSS filtr ishlatilmaydi: 32 ta filtr har kadrda qayta hisoblanib,
+   qo'l modelining tezligini pasaytiradi. Soya SVG ichida oddiy shakl sifatida chiziladi. */
+.piece svg,
+#dragPiece svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Taxta ustidagi qo'l "soyasi" */
+#shadowCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 25;
+}
+
+/* Kursorlar transform orqali siljitiladi (left/top dan arzonroq). */
+.cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  margin-top: -11px;
+  border-radius: 50%;
+  border: 2px solid #101820;
+  background: rgba(255, 255, 255, 0.45);
+  box-shadow: 0 0 0 3px rgba(10, 124, 255, 0.24);
+  pointer-events: none;
+  z-index: 30;
+  transition: opacity 0.2s ease;
+}
+
+.cursor.player-w {
+  background: rgba(255, 255, 255, 0.8);
+  border-color: #101820;
+}
+
+.cursor.player-b {
+  background: rgba(30, 30, 30, 0.75);
+  border-color: #f2f2f2;
+}
+
+.cursor.pinch {
+  background: rgba(31, 136, 61, 0.55);
+  box-shadow: 0 0 0 4px rgba(31, 136, 61, 0.28);
+}
+
+.cursor.faded {
+  opacity: 0.3;
+}
+
+.cursor.inactive {
+  opacity: 0.4;
+  box-shadow: none;
+}
+
+#dragPiece {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  will-change: transform;
+  pointer-events: none;
+  z-index: 40;
+  display: none;
+}
+
+#dragPiece svg {
+  filter: drop-shadow(0 5px 6px rgba(0, 0, 0, 0.4));
+}
+
+.board-wrap.game-over::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(18, 22, 28, 0.34);
+  z-index: 45;
+  pointer-events: none;
+}
+
+.game-over-banner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(88%, 430px);
+  padding: 16px 18px;
+  border-radius: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.62);
+  background: rgba(24, 31, 40, 0.9);
+  color: #ffffff;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.45;
+  white-space: pre-line;
+  z-index: 55;
+  pointer-events: none;
+}
+
+/* ---------- Ikki kishilik rejim: o'yinchilar kamera oynalari ---------- */
+
+.player-cam {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.1);
+  border: 3px solid transparent;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+  opacity: 0.72;
+}
+
+.player-cam.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px rgba(10, 124, 255, 0.18), 0 10px 24px rgba(0, 0, 0, 0.14);
+  opacity: 1;
+}
+
+.cam-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.cam-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid #222;
+  background: #fff;
+  flex: none;
+}
+
+.cam-dot.black {
+  background: #222;
+}
+
+.cam-turn {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--accent);
+  border-radius: 999px;
+  padding: 2px 8px;
+  visibility: hidden;
+}
+
+.player-cam.active .cam-turn {
+  visibility: visible;
+}
+
+.cam-view {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #111;
+}
+
+/* Har bir oynada kadrning o'z yarmi ko'rinadi (ko'zgu ko'rinishida):
+   chap oynada chapda turgan o'yinchi, o'ng oynada o'ngda turgan o'yinchi. */
+.cam-video {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 200%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+#camWhite .cam-video {
+  left: -100%;
+}
+
+.cam-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.cam-status {
+  font-size: 13px;
+  color: var(--muted);
+  min-height: 18px;
+}
+
+/* ---------- Bir kishilik rejim: kichik kamera oynasi ---------- */
+
+/* Taxta markazda, kamera oynasi uning o'ng tomonida — tepa paneldagi tugmalar bilan ustma-ust tushmaydi. */
+body[data-mode="1"] .stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+}
+
+body[data-mode="1"] .board-area {
+  grid-column: 2;
+}
+
+.video-overlay {
+  position: relative;
+  grid-column: 3;
+  justify-self: start;
+  width: min(220px, 100%);
+  aspect-ratio: 4 / 3;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #111;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+  border: 2px solid rgba(255, 255, 255, 0.6);
+}
+
+/* Ikki kishilik rejimda bu oyna ko'rinmaydi, lekin kamera oqimi uchun sahifada qoladi. */
+body[data-mode="2"] .video-overlay {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  opacity: 0;
+  pointer-events: none;
+  width: 4px;
+}
+
+#webcam,
+#handCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+/* ---------- Nosozlik paneli (D tugmasi) ---------- */
+
+.debug-panel {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  z-index: 70;
+  width: 300px;
+  max-height: 50vh;
+  overflow: auto;
+  background: rgba(255, 255, 255, 0.95);
+  border-radius: 12px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.debug-title {
+  margin: 0;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+#debugText {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: "Consolas", "Menlo", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #24292f;
+}
+
+@media (max-width: 900px) {
+  body[data-mode="2"] .stage {
+    flex-wrap: wrap;
+  }
+
+  body[data-mode="2"] .player-cam {
+    flex: 1 1 40%;
+  }
+
+  body[data-mode="2"] .board-area {
+    order: 3;
+    width: min(700px, 100%);
+  }
+
+  body[data-mode="2"] .cam-view {
+    aspect-ratio: 4 / 3;
+  }
+
+  /* Tor ekranda kamera oynasi taxta ustida, o'ng tomonda turadi. */
+  body[data-mode="1"] .stage {
+    grid-template-columns: 1fr;
+  }
+
+  body[data-mode="1"] .board-area {
+    grid-column: 1;
+    grid-row: 2;
+    width: min(700px, 100%);
+  }
+
+  body[data-mode="1"] .video-overlay {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: end;
+    width: min(40vw, 180px);
+  }
+}
+
+/* ---------- Qo'llanma ("📖" yoki H) ---------- */
+.help {
+  width: min(94vw, 900px);
+  max-height: min(90vh, 900px);
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: #fbf6ec;
+  color: #1c1712;
+  box-shadow: 0 30px 80px rgba(40, 20, 8, 0.45);
+  overflow: hidden;
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Tahoma, sans-serif;
+}
+
+.help[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.help::backdrop {
+  background: rgba(28, 18, 10, 0.55);
+  backdrop-filter: blur(2px);
+}
+
+.help-head {
+  position: relative;
+  padding: 22px 28px 20px;
+  color: #f1dfbf;
+  background:
+    repeating-linear-gradient(96deg, rgba(255, 255, 255, 0) 0 9px, rgba(0, 0, 0, 0.08) 9px 11px, rgba(255, 255, 255, 0) 11px 19px),
+    linear-gradient(135deg, #7b4a29 0%, #4d2c17 48%, #6d4123 100%);
+  box-shadow: inset 0 -2px 4px rgba(0, 0, 0, 0.3);
+}
+
+.help-kicker {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #eed6ae;
+  opacity: 0.85;
+}
+
+.help-title {
+  margin: 4px 0 6px;
+  font-family: "Bodoni 72", "Didot", "Bodoni MT", Georgia, serif;
+  font-size: clamp(30px, 4vw, 42px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+.help-lead {
+  margin: 0;
+  font-size: 15px;
+  color: #eed6ae;
+}
+
+.help-close {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  width: 38px;
+  height: 38px;
+  border: 1px solid rgba(241, 223, 191, 0.45);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.18);
+  color: #f1dfbf;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.help-close:hover {
+  background: rgba(0, 0, 0, 0.32);
+}
+
+.help-body {
+  overflow-y: auto;
+  padding: 6px 28px 8px;
+}
+
+.help-section {
+  padding: 18px 0 8px;
+}
+
+.help-section + .help-section {
+  border-top: 1px solid #e6d6bb;
+}
+
+.help-section h3 {
+  margin: 0 0 14px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #7b4a29;
+}
+
+.help-section h4 {
+  margin: 0 0 6px;
+  font-size: 17px;
+  color: #1c1712;
+}
+
+.help-section p {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: #3d3025;
+}
+
+/* Uch qadam: qo'l rasmi, raqam, sarlavha, matn */
+.help-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.help-step {
+  position: relative;
+  padding: 12px 14px 16px;
+  border-radius: 14px;
+  border: 1px solid #e6d6bb;
+  background: #fffdf8;
+}
+
+.help-step figure {
+  margin: 0 0 10px;
+  aspect-ratio: 47 / 40;
+  border-radius: 10px;
+  background:
+    repeating-linear-gradient(100deg, rgba(150, 100, 50, 0) 0 7px, rgba(150, 100, 50, 0.06) 7px 8px, rgba(150, 100, 50, 0) 8px 15px),
+    #f3e3c6;
+}
+
+.help-hand {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.help-palm {
+  fill: rgba(123, 74, 41, 0.12);
+}
+
+.help-bones line {
+  stroke: #4d2c17;
+  stroke-width: 9;
+  stroke-linecap: round;
+}
+
+.help-joints circle {
+  fill: #d99a3e;
+  stroke: #4d2c17;
+  stroke-width: 3;
+}
+
+.help-ring {
+  fill: none;
+  stroke: #d99a3e;
+  stroke-width: 5;
+  stroke-dasharray: 10 8;
+}
+
+.help-drop {
+  fill: none;
+  stroke: #5fa36b;
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.help-num {
+  position: absolute;
+  top: 20px;
+  left: 22px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid #2a1810;
+  background: #eed6ae;
+  color: #2a1810;
+  font-weight: 800;
+}
+
+.help-note {
+  margin-top: 14px !important;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #f1e4cc;
+}
+
+/* Rejimlar */
+.help-modes {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.help-mode {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid #e6d6bb;
+  background: #fffdf8;
+}
+
+.help-mode h4 span {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 6px;
+  border-radius: 8px;
+  background: #2a1810;
+  color: #f1dfbf;
+  font-family: "Bodoni 72", "Didot", "Bodoni MT", Georgia, serif;
+  font-size: 17px;
+  vertical-align: -2px;
+}
+
+/* Tugmalar */
+.help-keys {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.help-keys div {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+.help-keys dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.help-keys dd {
+  margin: 0;
+  font-size: 14.5px;
+  color: #3d3025;
+}
+
+.help-icon {
+  min-width: 36px;
+  height: 32px;
+  padding: 0 8px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f6f8fa;
+  font-size: 15px;
+}
+
+.help-icon-text {
+  font-weight: 700;
+}
+
+.help-icon-wide {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.help-keys kbd {
+  min-width: 26px;
+  padding: 3px 7px;
+  border: 1px solid #c9a67e;
+  border-bottom-width: 3px;
+  border-radius: 6px;
+  background: #fffdf8;
+  font: 700 13px "SF Mono", Menlo, Consolas, monospace;
+  text-align: center;
+  color: #2a1810;
+}
+
+/* Maslahatlar */
+.help-tips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px 18px;
+}
+
+.help-tips li {
+  position: relative;
+  padding-left: 26px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: #3d3025;
+}
+
+.help-tips li::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #5fa36b;
+  box-shadow: 0 0 0 3px rgba(95, 163, 107, 0.22);
+}
+
+.help-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 28px;
+  border-top: 1px solid #e6d6bb;
+  background: #f6ecd9;
+}
+
+.help-foot p {
+  margin: 0;
+  font-size: 13px;
+  color: #5a4632;
+}
+
+.help-ok {
+  flex: none;
+  padding: 10px 22px;
+  border-radius: 999px;
+  border: 2px solid #2a1810;
+  background: #eed6ae;
+  color: #2a1810;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #2a1810;
+}
+
+.help-ok:hover {
+  transform: translateY(-1px);
+}
+
+@media (max-width: 720px) {
+  .help-steps,
+  .help-modes,
+  .help-tips {
+    grid-template-columns: 1fr;
+  }
+
+  .help-keys div {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .help-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
