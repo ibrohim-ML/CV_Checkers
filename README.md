@@ -8,7 +8,11 @@
   no mouse, no keyboard, no touchscreen. Just you and the camera.
 </p>
 
-<p align="center"><a href="#cv-checkers-1">O'zbekcha</a></p>
+<p align="center">
+  <a href="https://ibrohim-ml.github.io/CV_Checkers/"><strong>▶ O'ynash / Play now</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#cv-checkers-1">O'zbekcha</a>
+</p>
 
 ---
 
@@ -17,6 +21,8 @@
 > **Camera-controlled checkers (Russian draughts), played by pinching pieces in mid-air**
 
 CV Checkers is a browser checkers game. A webcam watches your hand with **MediaPipe Hands**: the point between your thumb and index fingertips is the cursor, a pinch picks a piece up, opening your fingers puts it down. Everything runs inside the browser — the video never leaves your device.
+
+**Play it now:** **https://ibrohim-ml.github.io/CV_Checkers/** (Chrome, allow the camera). No build step — pure HTML, CSS and JavaScript (MediaPipe loads from a CDN).
 
 It is the sister project of [CV Chess](https://github.com/ibrohim-ML/CV_Chess) and shares its hand tracking, look and online play.
 
@@ -44,7 +50,7 @@ The first version was one HTML file with basic moves. Since then:
 
 **Modes, look and sound**
 - 1 player (one hand plays both sides), 2 players on one camera, **play the computer** (5 levels, your colour), **play a friend online** with an invite link
-- Built-in checkers engine (alpha-beta search) in a Web Worker; the computer moves with its own animated hand, hop by hop
+- Built-in checkers engine in a Web Worker — alpha-beta with iterative deepening, a Zobrist transposition table and forced-capture extensions (level 5 looks up to ~24 plies ahead in 1.8 s); the computer moves with its own animated hand, hop by hop. *Why not Scan?* Fabien Letouzey's Scan is a superb engine, but it only plays 10×10 draughts variants (international, frisian, killer, breakthrough, losing) — not 8×8 Russian draughts
 - Walnut-framed start screen that teaches the gesture and a 3-step warm-up
 - Wooden SVG discs with a gold crown for kings, last-move highlight, faded captured pieces during a multi-jump
 - Synthesized wooden sounds, hand shadow on the board, guide (📖 / `H`), debug panel with FPS (`D`)
@@ -58,7 +64,7 @@ The first version was one HTML file with basic moves. Since then:
 
 ## 🎮 How to play
 
-1. Run it locally (see below) and open it in Chrome.
+1. Open **https://ibrohim-ml.github.io/CV_Checkers/** in Chrome (or run it locally, see below).
 2. Choose **1** or **2** players. In 1-player mode you can pick **Kompyuter** (computer), your colour and level. In 2-player mode pick **Bir kamerada** (one camera) or **Online**.
 3. Click **"Kamerani yoqish"** and allow camera access.
 4. Warm-up: show your hand → pinch → release. The game opens by itself.
@@ -130,6 +136,8 @@ Moves are written in the usual draughts notation: `c3-d4` for a quiet move, `c3:
 
 > **Donalarni havoda chimchib o'ynaladigan, kamera bilan boshqariladigan shashka (rus shashkasi)**
 
+**Hoziroq o'ynang:** **https://ibrohim-ml.github.io/CV_Checkers/** (Chrome, kameraga ruxsat bering). Build talab qilinmaydi — sof HTML, CSS va JavaScript (MediaPipe CDN orqali yuklanadi).
+
 CV Checkers — brauzerda ishlaydigan shashka. Veb-kamera **MediaPipe Hands** yordamida qo'lingizni kuzatadi: bosh va ko'rsatkich barmoq uchlari o'rtasi — kursor, chimchish — donani ushlash, barmoqlarni ochish — qo'yish. Video qurilmangizdan chiqmaydi.
 
 ## 🆕 Nimalar yangilandi
@@ -144,7 +152,7 @@ CV Checkers — brauzerda ishlaydigan shashka. Veb-kamera **MediaPipe Hands** yo
 
 **Qo'l bilan boshqarish** — CV Chess'dagidek: barmoqlar o'rtasidagi kursor, kaftga nisbatan chimchish, One Euro filtri, magnit, qo'l bir lahza yo'qolsa dona tushmaydi. Ketma-ket urish sakrashma-sakrash: har bir katakka qo'yasiz, yana chimchib davom ettirasiz. Urishi majburiy donalar qizil halqa bilan belgilanadi.
 
-**Rejimlar:** 1 kishi, bir kamerada 2 kishi, **kompyuterga qarshi** (5 daraja, o'z shashka dvijogi Web Worker'da, kompyuter o'z "qo'li" bilan yuradi), **do'st bilan online** (taklif havolasi, PeerJS/WebRTC).
+**Rejimlar:** 1 kishi, bir kamerada 2 kishi, **kompyuterga qarshi** (5 daraja; o'z shashka dvijogi Web Worker'da — alfa-beta qidiruv, transpozitsiya jadvali, 5-darajada ~24 yarim yurish oldinga; kompyuter o'z "qo'li" bilan yuradi. Scan dvijogi faqat 10x10 shashkani biladi, rus 8x8 shashkasini emas), **do'st bilan online** (taklif havolasi, PeerJS/WebRTC).
 
 **Ko'rinish va ovoz:** yong'och ramka, yog'och donalar, damkada oltin toj, oxirgi yurish yoritiladi, yog'och ovozlar, qo'llanma (📖 / `H`), nosozlik paneli (`D`).
 
