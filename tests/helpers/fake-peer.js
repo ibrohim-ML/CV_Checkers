@@ -25,7 +25,10 @@ class FakeConnection extends Emitter {
     later(() => { if (other.open) other.emit("data", data); });
   }
   close() {
-    if (!this.open && !this.other.open) return;
+    if (!this.open && !this.other.open) {
+      this.cancelled = true;
+      return;
+    }
     const pair = [this, this.other];
     pair.forEach((c) => { c.open = false; });
     later(() => pair.forEach((c) => c.emit("close")));
@@ -54,7 +57,10 @@ class FakePeer extends Emitter {
     local.other = remote;
     remote.other = local;
     this.connections.push(local);
-    later(() => {
+    // connectDelay — sekin tarmoq: ochilguncha close() qilingan urinish hech qachon ochilmaydi.
+    const open = (fn) => (this.net.connectDelay ? setTimeout(fn, this.net.connectDelay) : later(fn));
+    open(() => {
+      if (local.cancelled) return;
       const target = this.net.peers.get(targetId);
       if (!target || target.destroyed || this.net.unreachable) {
         if (!target || target.destroyed) this.emit("error", { type: "peer-unavailable" });
@@ -69,7 +75,22 @@ class FakePeer extends Emitter {
     });
     return local;
   }
-  reconnect() { this.disconnected = false; }
+  // Haqiqiy PeerJS kabi: o'sha id bilan qaytadi va yana "open" beradi; tarmoq hali yo'q bo'lsa — yana xato.
+  reconnect() {
+    this.disconnected = false;
+    later(() => {
+      if (this.destroyed) return;
+      if (this.net.offline) this.loseBroker();
+      else this.emit("open", this.id);
+    });
+  }
+  // Broker bilan WebSocket uzildi: PeerJS avval "network" xatosini, keyin "disconnected" ni beradi.
+  loseBroker() {
+    this.emit("error", { type: "network" });
+    if (this.destroyed || this.disconnected) return;
+    this.disconnected = true;
+    this.emit("disconnected", this.id);
+  }
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
@@ -85,6 +106,8 @@ export function createFakeNetwork() {
     nextId: 0,
     muted: false,
     unreachable: false,
+    offline: false,
+    connectDelay: 0,
     sent: [],
     createPeer: (id) => new FakePeer(net, id),
     // Hamma ochiq ulanishlar uziladi (Wi-Fi bir lahza o'chgandek).

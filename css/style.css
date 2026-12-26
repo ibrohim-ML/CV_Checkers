@@ -459,6 +459,101 @@ body:not([data-play="online"]) .online-only {
   padding: 7px 0;
 }
 
+/* Tugallanmagan partiyalar ro'yxati (bosh sahifa) */
+.saved-games {
+  margin-top: 26px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #f1e4cc;
+}
+
+.saved-games[hidden] {
+  display: none;
+}
+
+.saved-games h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #2b0f0b;
+}
+
+.saved-list {
+  display: grid;
+  gap: 6px;
+  max-height: 188px;   /* uchta qator; ko'p bo'lsa — aylantiriladi */
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.saved-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 7px 12px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: #fbf6ec;
+}
+
+.saved-row.current {
+  border-color: #2b0f0b;
+}
+
+.saved-info {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 1px;
+  font-size: 14.5px;
+  color: #1c1712;
+}
+
+.saved-info span {
+  font-size: 13px;
+  color: #5a4632;
+}
+
+.saved-go {
+  flex: none;
+}
+
+.saved-row.current .saved-go {
+  background: #2b0f0b;
+  border-color: #2b0f0b;
+  color: #f1dfbf;
+}
+
+.saved-del {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #6b4a30;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.saved-del:hover {
+  background: #ecdcbd;
+  color: #1c1712;
+}
+
+.saved-note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: #5a4632;
+}
+
+.saved-error {
+  margin-bottom: 0;
+}
+
 /* Ikki kishi: "Bir kamerada" / "Online" va online taklif paneli */
 .two-options [hidden] {
   display: none;
@@ -616,10 +711,12 @@ body:not([data-play="online"]) .online-only {
 
   .wordmark { order: 1; }
   .descriptor { order: 2; margin-top: -12px; }
+  .saved-games { order: 3; margin-top: 0; }
   .modes { order: 3; margin-top: 0; }
   .solo-options { order: 3; }
   .mirror { order: 4; margin-bottom: 34px; }
   .error { order: 5; margin-top: 0; }
+  .saved-error { order: 3; }
   .promise { order: 6; margin-top: 0; }
   .trust { order: 7; margin-top: 0; }
   .dev-note { order: 8; margin-top: 0; }
@@ -720,6 +817,7 @@ body:not([data-play="online"]) .online-only {
 .topbar-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;   /* tor telefonda "Yangi o'yin" ekrandan chiqib ketmasin */
   gap: 8px;
 }
 
@@ -813,19 +911,42 @@ body:not([data-play="online"]) .online-only {
   gap: 10px;
 }
 
-.net-notice-actions button {
+.net-notice button {
   padding: 8px 14px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.6);
-  background: #f1dfbf;
-  color: #2b0f0b;
+  background: transparent;
+  color: #ffffff;
   font-weight: 700;
   cursor: pointer;
 }
 
-.net-notice-actions button + button {
-  background: transparent;
-  color: #ffffff;
+.net-notice button.primary {
+  background: #f1dfbf;
+  color: #2b0f0b;
+}
+
+.net-notice button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.net-notice .room-link {
+  margin-bottom: 12px;
+}
+
+.net-join {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+
+.net-notice [hidden] {
+  display: none;
 }
 
 .secondary-btn,
@@ -1744,5 +1865,29 @@ body[data-mode="2"] .video-overlay {
     width: 34px;
     height: 34px;
     font-size: 18px;
+  }
+}
+
+/* Tor telefon: saqlangan partiya matni bir-ikki qatorga sig'sin, tugma pastga tushadi. */
+@media (max-width: 480px) {
+  .saved-list {
+    max-height: 292px;
+  }
+
+  .saved-row {
+    flex-wrap: wrap;
+  }
+
+  .saved-info {
+    flex: 1 1 calc(100% - 48px);
+  }
+
+  .saved-del {
+    order: 1;
+  }
+
+  .saved-go {
+    order: 2;
+    flex: 1 1 100%;
   }
 }

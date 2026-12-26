@@ -32,6 +32,30 @@ test("handLabel: ko'zgulanmagan kadr uchun belgilar almashtiriladi", () => {
   assert.equal(T.handLabel({ label: "?" }), null);
 });
 
+test("qo'l yo'qolib ochiq holda qaytsa: qo'yish joyi — yangi kursor, yo'qolishdan oldingi joy emas", () => {
+  const t = T.createTracker("solo", null);
+  const lm = (x, y, gap) => {
+    const p = Array.from({ length: 21 }, () => ({ x, y, z: 0 }));
+    p[0] = { x, y: y + 0.25, z: 0 };
+    p[9] = { x, y: y + 0.05, z: 0 };
+    p[4] = { x: x - gap / 2 / T.CAMERA_ASPECT, y, z: 0 };
+    p[8] = { x: x + gap / 2 / T.CAMERA_ASPECT, y, z: 0 };
+    return p;
+  };
+  let now = 1000;
+  T.processHand(t, lm(0.5, 0.6, 0.02), now, 800);
+  T.processHand(t, lm(0.5, 0.6, 0.02), now += 33, 800);
+  assert.equal(t.pinch, true);
+  T.processHand(t, lm(0.5, 0.6, 0.12), now += 33, 800);   // qo'yib yuborish boshlandi va qo'l yo'qoldi
+  now += 400;
+  T.processHand(t, lm(0.5, 0.4, 0.12), now, 800);
+  assert.equal(t.pinch, true, "bitta kadr hali tasdiq emas");
+  assert.equal(t.releaseNorm, null);
+  T.processHand(t, lm(0.5, 0.4, 0.12), now += 33, 800);
+  assert.equal(t.pinch, false);
+  assert.ok(!t.releaseNorm || Math.abs(t.releaseNorm.y - t.normY) < 0.02);
+});
+
 test("updatePinchState: qo'yib yuborish boshlangan joy eslab qolinadi", () => {
   const t = T.createTracker("x", null);
   T.updatePinchState(t, 0.1);

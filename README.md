@@ -54,9 +54,10 @@ The first version was one HTML file with basic moves. Since then:
 - Walnut-framed start screen that teaches the gesture and a 3-step warm-up
 - Wooden SVG discs with a gold crown for kings, last-move highlight, faded captured pieces during a multi-jump
 - Synthesized wooden sounds, hand shadow on the board, guide (📖 / `H`), debug panel with FPS (`D`)
+- Unfinished games survive a lost connection, a frozen tab or a closed browser: reopen the page and press **"Davom ettirish"** (continue). They are stored only in this browser (`localStorage`), kept for 1 week after the last move and deleted as soon as the game ends. An online game reopens the same room, so the friend only has to come back
 
 **Engineering**
-- ES modules (`engine`, `tracking`, `ai`, `net`, `pieces`, `sound`, `handShadow`, `help`, `main`) with 109 automated tests
+- ES modules (`engine`, `tracking`, `ai`, `net`, `pieces`, `sound`, `saves`, `handShadow`, `help`, `main`) with 155 automated tests
 - Pinned MediaPipe versions with SRI checks; rendering only on change so tracking keeps its frame rate
 - Clear camera error messages; `serve.py` for local development without stale caches
 
@@ -113,6 +114,7 @@ CV_Checkers/
 │   ├── ai/computer.js  # Talks to the worker
 │   ├── net/protocol.js # Online messages, invite codes, replaying moves (pure)
 │   ├── net/online.js   # PeerJS connection: rooms, handshake, ping, reconnect
+│   ├── saves.js        # Unfinished games in localStorage: 1-week limit, validation
 │   ├── handShadow.js   # Hand shadow and the computer's hand
 │   ├── tracking.js     # Hand tracking: filter, pinch, hand assignment
 │   ├── pieces.js       # Wooden SVG discs
@@ -156,7 +158,9 @@ CV Checkers — brauzerda ishlaydigan shashka. Veb-kamera **MediaPipe Hands** yo
 
 **Ko'rinish va ovoz:** yong'och ramka, yog'och donalar, damkada oltin toj, oxirgi yurish yoritiladi, yog'och ovozlar, qo'llanma (📖 / `H`), nosozlik paneli (`D`).
 
-**Texnik tomoni:** ES modullar, 109 ta avtomatik test, SRI bilan qat'iy MediaPipe versiyalari, faqat o'zgarganda chizish.
+**Tugallanmagan partiyalar:** internet uzilsa, sahifa qotsa yoki yopilsa, partiya yo'qolmaydi — qayta ochib **"Davom ettirish"**ni bosasiz. Faqat shu brauzerda (`localStorage`) turadi, oxirgi yurishdan keyin 1 hafta saqlanadi, o'yin tugashi bilan o'chadi. Online'da o'sha xona qayta ochiladi.
+
+**Texnik tomoni:** ES modullar, 155 ta avtomatik test, SRI bilan qat'iy MediaPipe versiyalari, faqat o'zgarganda chizish.
 
 ## 🚀 Ishga tushirish
 

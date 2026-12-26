@@ -6,16 +6,25 @@ function makeElement() {
     get: (obj, key) => (key in obj ? obj[key] : () => {}),
     set: (obj, key, value) => { obj[key] = value; return true; }
   });
-  return {
+  const classes = new Map();   // aytilmagan sinf "bor" deb hisoblanadi (masalan, yashirin panel)
+  const el = {
+    children: [],
+    listeners: {},
     style: {},
     dataset: {},
     textContent: "",
     width: 320,
     height: 480,
-    classList: { add() {}, remove() {}, toggle() {}, contains() { return true; } },
-    set innerHTML(_v) {},
-    appendChild() {},
-    addEventListener() {},
+    classList: {
+      add(c) { classes.set(c, true); },
+      remove(c) { classes.set(c, false); },
+      toggle(c, on = !this.contains(c)) { classes.set(c, Boolean(on)); },
+      contains(c) { return classes.has(c) ? classes.get(c) : true; }
+    },
+    set innerHTML(_v) { el.children = []; },
+    appendChild(child) { el.children.push(child); return child; },
+    addEventListener(type, cb) { (el.listeners[type] ||= []).push(cb); },
+    click() { (el.listeners.click || []).forEach((cb) => cb({ target: el })); },
     setAttribute() {},
     removeAttribute() {},
     focus() {},
@@ -25,6 +34,14 @@ function makeElement() {
     getContext() { return ctx; },
     getBoundingClientRect() { return { width: BOARD_PX }; }
   };
+  return el;
+}
+
+// id bo'yicha olingan elementlar: test ularning matni, hidden holati va bosilishini tekshiradi.
+const byId = new Map();
+export function element(id) {
+  if (!byId.has(id)) byId.set(id, makeElement());
+  return byId.get(id);
 }
 
 export const BOARD_PX = 800;
@@ -33,7 +50,7 @@ export const clock = { now: 1000 };
 export async function loadGame() {
   globalThis.window = { devicePixelRatio: 1, isSecureContext: true };
   globalThis.document = {
-    getElementById: makeElement,
+    getElementById: element,
     createElement: makeElement,
     createDocumentFragment: makeElement,
     querySelector() { return null; },
