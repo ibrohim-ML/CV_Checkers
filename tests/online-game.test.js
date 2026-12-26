@@ -1,8 +1,9 @@
 // Online o'yin oqimi: main.js soxta brauzerda, tarmoq o'rnida soxta ulanish (hodisalarni test o'zi yuboradi).
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
-import { loadGame, clock, hand, OPEN, CLOSED } from "./helpers/browser-stub.js";
-import { msg } from "../js/net/protocol.js";
+import { loadGame, clock, hand, element, OPEN, CLOSED } from "./helpers/browser-stub.js";
+import { msg, MAX_PLIES } from "../js/net/protocol.js";
+import { initialPosition, createInitialBoard } from "../js/engine.js";
 
 let G;
 before(async () => { G = await loadGame(); });
@@ -38,8 +39,8 @@ let nets = [];
 function fakeNet(onEvent, options = {}) {
   const n = {
     onEvent, options, sent: [], role: null, code: null, closed: 0, retried: 0,
-    host() { this.role = "host"; },
-    join(code) { this.role = "guest"; this.code = code; },
+    host(code) { this.role = "host"; this.code = code; },
+    join(code, opts) { this.role = "guest"; this.code = code; this.joinOptions = opts; },
     send(m) { this.sent.push(m); return true; },
     retry() { this.retried += 1; },
     close() { this.closed += 1; },
@@ -85,6 +86,7 @@ async function guestGame(hostColor = "w", moves = []) {
 
 function leave() {
   G.setPlay("self");
+  G.setPlay("self");   // davom etayotgan o'yinda ikkinchi bosish kerak
   G.setColorChoice("w");
 }
 
@@ -287,6 +289,7 @@ test("aloqa uzildi: qayta urinish online.retry() ni chaqiradi", async () => {
 test("kartalar: 'Ikki kishi' oxirgi tanlangan variantga, 'Bir kishi' saqlangan raqibga qaytadi", async () => {
   await hostGame("w");
   G.chooseCard(1);
+  G.chooseCard(1);
   assert.equal(G.state.opponent, "self");
   assert.equal(G.state.mode, 1);
   G.chooseCard(2);
@@ -295,5 +298,133 @@ test("kartalar: 'Ikki kishi' oxirgi tanlangan variantga, 'Bir kishi' saqlangan r
   G.chooseCard(1);
   G.chooseCard(2);
   assert.equal(G.state.mode, 2);
+  leave();
+});
+
+const visible = (id) => !element(id).hidden;
+
+test("davom etayotgan o'yinda rejim tugmasi: birinchi bosish so'raydi, ikkinchisi taslim qiladi", async () => {
+  const n = await hostGame("w");
+  G.setPlay("two");
+  assert.equal(G.state.opponent, "online", "bitta tasodifiy bosish hech narsa qilmaydi");
+  assert.equal(n.sentOf("resign").length, 0);
+  assert.match(element("statusLine").textContent, /taslim bo‘lasiz/);
+  G.setPlay("computer");
+  assert.equal(G.state.opponent, "online", "boshqa tugma — yangi savol");
+  clock.now += 3100;
+  G.setPlay("computer");
+  assert.equal(G.state.opponent, "online", "vaqti o'tgan tasdiq hisoblanmaydi");
+  G.setPlay("computer");
+  assert.equal(G.state.opponent, "computer");
+  assert.equal(n.sentOf("resign").length, 1);
+  G.setPlay("self");
+});
+
+test("uzilish paytidagi 'Qayta o'ynash' qayta ulangach yana yuboriladi (mezbon va mehmon)", async () => {
+  const h = await hostGame("w");
+  h.emit({ type: "message", msg: msg.resign() });
+  h.emit({ type: "status", status: "reconnecting" });
+  G.onNewGameButton();
+  const before = h.sentOf("rematch").length;
+  h.emit({ type: "status", status: "connected" });
+  h.emit({ type: "ready", reconnect: true });
+  assert.equal(h.sentOf("rematch").length, before + 1);
+  assert.equal(h.sent.at(-2).t, "start", "avval holat, keyin rozilik");
+  h.emit({ type: "message", msg: msg.rematch() });
+  assert.equal(G.state.online.game, 2);
+  leave();
+
+  const g = await guestGame("w");
+  g.emit({ type: "message", msg: msg.resign() });
+  g.emit({ type: "status", status: "reconnecting" });
+  G.onNewGameButton();
+  g.emit({ type: "status", status: "connected" });
+  g.emit({ type: "ready", reconnect: true });
+  g.emit({ type: "message", msg: msg.start("w", 1, [], "w") });
+  assert.equal(g.sentOf("rematch").length, 2);
+  assert.equal(G.state.online.localRematch, true);
+  leave();
+});
+
+test("taslim xabari faqat o'z o'yiniga tegishli: yangi o'yin boshlangan bo'lsa qayta yuborilmaydi", async () => {
+  const n = await guestGame("w");
+  G.onNewGameButton();
+  G.onNewGameButton();
+  assert.equal(n.sentOf("resign").length, 1);
+  G.onNewGameButton();                                   // qayta o'ynash
+  n.emit({ type: "status", status: "reconnecting" });
+  n.emit({ type: "status", status: "connected" });
+  n.emit({ type: "ready", reconnect: true });
+  n.emit({ type: "message", msg: msg.start("b", 2, [], null) });
+  assert.equal(n.sentOf("resign").length, 1, "2-o'yinga eski taslim ketmaydi");
+  assert.equal(n.sentOf("rematch").length, 1);
+  assert.equal(G.state.gameOver, false);
+  leave();
+});
+
+test("taslim xabari yo'qolgan bo'lsa, o'sha o'yin uchun qayta yuboriladi", async () => {
+  const n = await guestGame("w");
+  n.emit({ type: "status", status: "reconnecting" });
+  G.onNewGameButton();
+  G.onNewGameButton();
+  n.emit({ type: "status", status: "connected" });
+  n.emit({ type: "ready", reconnect: true });
+  n.emit({ type: "message", msg: msg.start("w", 1, [], null) });
+  assert.equal(n.sentOf("resign").length, 2);
+  assert.equal(G.state.gameOver, true);
+  leave();
+});
+
+test("xona ochilmasa: bosh sahifada taklif va kod maydoni qaytadi", async () => {
+  nets = [];
+  G.setNetFactory(fakeNet);
+  G.state.phase = "start";
+  G.hostRoom();
+  await flush();
+  assert.equal(visible("inviteBtn"), false);
+  lastNet().emit({ type: "error", code: "network" });
+  lastNet().emit({ type: "status", status: "failed" });
+  assert.equal(visible("inviteBtn"), true);
+  assert.equal(visible("joinForm"), true);
+  assert.equal(visible("roomBox"), false);
+  assert.match(element("lobbyStatus").textContent, /Ulanib bo‘lmadi/);
+  leave();
+});
+
+test("taklifsiz o'yin ekrani: taxta ustida taklif, kod, havola va bekor qilish bor", async () => {
+  nets = [];
+  G.setNetFactory(fakeNet);
+  G.state.phase = "game";
+  G.setPlay("online");
+  const shown = () => !element("netNotice").classList.contains("hidden");
+  assert.equal(shown(), true);
+  assert.equal(visible("netInviteBtn") && visible("netJoinForm"), true);
+  assert.equal(visible("netRetryBtn") || visible("netCopyBtn") || visible("netCancelBtn"), false);
+  element("netInviteBtn").click();
+  await flush();
+  const n = lastNet();
+  n.emit({ type: "room", code: "K7Q2XM" });
+  n.emit({ type: "status", status: "waiting" });
+  assert.equal(visible("netCopyBtn") && visible("netCancelBtn"), true);
+  assert.equal(visible("netInviteBtn"), false);
+  assert.match(element("netNoticeText").textContent, /K7Q2XM/);
+  assert.equal(element("netLink").value, "http://localhost:8000/?join=K7Q2XM");
+  n.emit({ type: "status", status: "offline" });
+  assert.match(element("netNoticeText").textContent, /havola o‘zgarmaydi/);
+  n.emit({ type: "status", status: "connected" });
+  n.emit({ type: "ready", reconnect: false });
+  assert.equal(shown(), false, "o'yin boshlandi — oyna yopildi");
+  leave();
+});
+
+test("juda uzun online o'yin ikkala tomonda durang bo'ladi, qotib qolmaydi", async () => {
+  const n = await hostGame("w");
+  // Takror va damka hisobini chetlab, faqat uzunlik chegarasini tekshiramiz.
+  const long = { ...initialPosition(createInitialBoard(), "b"), moves: Array(MAX_PLIES - 1).fill("c3-d4") };
+  G.setPosition(long);
+  n.emit({ type: "message", msg: msg.move("f6-g5", MAX_PLIES) });
+  assert.equal(G.state.moves.length, MAX_PLIES);
+  assert.equal(G.state.gameOver, true);
+  assert.match(G.state.gameOverText, /Durang/);
   leave();
 });

@@ -3,9 +3,11 @@
 import { initialPosition, findMove, playMove, NOTATION_RE } from "../engine.js";
 import { CAMERA_ASPECT } from "../tracking.js";
 
-export const PROTOCOL_VERSION = 1;
+// 2 — "replaced" xabari (eski sahifa uni bilmaydi).
+export const PROTOCOL_VERSION = 2;
 export const MAX_MESSAGE_CHARS = 16384;
-export const MAX_PLIES = 600;
+// Shuncha yarim yurishga yetgan online o'yin ikkala tomonda durang bo'ladi (main.js): xabar chegarasi cheksiz emas.
+export const MAX_PLIES = 1200;
 export const PEER_PREFIX = "cvshashka-";
 // Chalkash belgilarsiz: I, L, O, 0, 1 yo'q.
 export const ROOM_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -75,6 +77,7 @@ export const msg = {
   rematch: () => base("rematch"),
   sync: (moves) => ({ ...base("sync"), moves: moves ? moves.slice() : null }),
   full: () => base("full"),
+  replaced: () => base("replaced"),
   ping: (ts) => ({ ...base("ping"), ts }),
   pong: (ts) => ({ ...base("pong"), ts })
 };
@@ -106,6 +109,7 @@ const READERS = {
   rematch: () => msg.rematch(),
   sync: (o) => (o.moves === null ? msg.sync(null) : (isMoveList(o.moves) ? msg.sync(o.moves) : null)),
   full: () => msg.full(),
+  replaced: () => msg.replaced(),
   ping: (o) => (typeof o.ts === "number" && Number.isFinite(o.ts) ? msg.ping(o.ts) : null),
   pong: (o) => (typeof o.ts === "number" && Number.isFinite(o.ts) ? msg.pong(o.ts) : null)
 };

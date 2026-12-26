@@ -182,10 +182,14 @@ function assignHandsToPlayers(results) {
 
 // boardSize — taxtaning piksel o'lchami (faqat nosozlik paneli uchun xom koordinatalarni hisoblashda).
 function processHand(t, landmarks, now, boardSize) {
-  if (now - t.lastSeenTs > HAND_LOST_MS) {
+  const reappeared = now - t.lastSeenTs > HAND_LOST_MS;
+  if (reappeared) {
     // Qo'l qayta paydo bo'ldi: eski holatdan "suzib kelmasligi" uchun filtrni boshidan boshlaymiz.
     t.filterX.reset();
     t.filterY.reset();
+    // Yo'qolishdan oldin boshlangan qo'yib yuborish ham bekor: joyi eskirgan.
+    t.releaseFrames = 0;
+    t.releaseNorm = null;
   }
   t.lastSeenTs = now;
   t.landmarks = landmarks;
@@ -203,7 +207,8 @@ function processHand(t, landmarks, now, boardSize) {
   const rangeX = t.color ? DUO_RANGE_X : SOLO_RANGE_X;
   const mappedX = 1 - mapNormalizedToBoard(pointX, centerX, rangeX);
   const mappedY = mapNormalizedToBoard(pointY, INPUT_CENTER_Y, INPUT_RANGE_Y);
-  t.prevNorm = t.normX != null ? { x: t.normX, y: t.normY } : null;
+  // Yo'qolishdan oldingi joy "oldingi kadr" emas: qo'l ochiq qaytsa, dona kursor turgan joyga qo'yiladi.
+  t.prevNorm = t.normX != null && !reappeared ? { x: t.normX, y: t.normY } : null;
   t.normX = t.filterX.filter(mappedX, now);
   t.normY = t.filterY.filter(mappedY, now);
 

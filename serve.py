@@ -20,11 +20,17 @@ class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
 
+class Server(http.server.ThreadingHTTPServer):
+    # Sahifa birdaniga o'nlab fayl so'raydi. Standart navbat (5) to'lib qolsa, ulanish rad etiladi va
+    # modullardan biri yuklanmay, tugmalar umuman ishlamay qoladi.
+    request_queue_size = 128
+
+
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
     try:
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", port), NoCacheHandler)
+        server = Server(("127.0.0.1", port), NoCacheHandler)
     except OSError as err:
         if err.errno in (48, 98):  # macOS / Linux: port band
             print(f"{port}-port band: server allaqachon ishlab turgan bo'lishi mumkin.")

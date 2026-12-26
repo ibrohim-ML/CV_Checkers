@@ -37,8 +37,9 @@ import { createComputer } from "./ai/computer.js";
 import { createOnline, loadPeerLibrary, PEER_OPTIONS } from "./net/online.js";
 import {
   msg as netMsg, inviteUrl, readJoinCode, normalizeRoomCode, makeToken, packHand, unpackHand, orientPoint,
-  replayMoves, checkIncomingMove, reconcile
+  replayMoves, checkIncomingMove, reconcile, MAX_PLIES
 } from "./net/protocol.js";
+import { createSaves, makeSaveId, onlineSaveId, saveTitle, saveDetails } from "./saves.js";
 import { setPiece } from "./pieces.js";
 import { sfx } from "./sound.js";
 import { renderHelpFigures } from "./help.js";
@@ -115,6 +116,21 @@ const netNoticeEl = document.getElementById("netNotice");
 const netNoticeText = document.getElementById("netNoticeText");
 const netRetryBtn = document.getElementById("netRetryBtn");
 const netLocalBtn = document.getElementById("netLocalBtn");
+// O'sha oynaning o'yin boshlanmagan paytdagi qismi: taklif, kod, havola.
+const netInviteBtn = document.getElementById("netInviteBtn");
+const netCancelBtn = document.getElementById("netCancelBtn");
+const netCopyBtn = document.getElementById("netCopyBtn");
+const netLink = document.getElementById("netLink");
+const netJoinForm = document.getElementById("netJoinForm");
+const netJoinInput = document.getElementById("netJoinInput");
+
+const camNoticeEl = document.getElementById("camNotice");
+const camNoticeText = document.getElementById("camNoticeText");
+const camRetryBtn = document.getElementById("camRetryBtn");
+
+const savedGamesEl = document.getElementById("savedGames");
+const savedListEl = document.getElementById("savedList");
+const savedErrorEl = document.getElementById("savedError");
 
 const squareEls = [];
 
@@ -166,10 +182,13 @@ const state = {
   mustSquares: [],      // urish majburiy bo'lganda ura oladigan donalar ("r,c")
   // Ketma-ket urish qo'l bilan sakrashma-sakrash qilinadi: { from, path, piece, candidates } yoki null.
   chain: null,
+  saveId: null,         // tugallanmagan partiya xotirada shu belgi bilan turadi (saves.js)
   lastMove: null,       // oxirgi yurish (yoritish uchun): { from, path }
   notice: "",
   noticeUntil: 0,
   cameraOn: false,
+  cameraLost: false,    // o'yin paytida kamera uzildi (sug'urildi, ruxsat olindi)
+  modelReady: false,    // qo'l modeli yuklanib, birinchi natijani berdi
   trackingError: "",
   hoveredSquare: null,
   lastHoverKey: null,
@@ -199,9 +218,12 @@ function freshOnline() {
     game: 0,             // nechanchi o'yin (qayta o'ynashda oshadi)
     hostColor: "w",
     started: false,      // "start" xabari yuborilgan/olingan
+    resumeGame: 0,       // saqlangan partiya davom ettirilyapti: uning o'yin raqami
+    token: null,         // mehmonning shu xonadagi belgisi
     localRematch: false,
     remoteRematch: false,
-    confirmResignUntil: 0
+    confirmResignUntil: 0,
+    confirmLeave: null   // davom etayotgan o'yindan chiqish tasdig'i: { play, until }
   };
 }
 
@@ -270,8 +292,14 @@ function updateSelectionUi() {
   });
   mark("button[data-mode]", (b) => Number(b.dataset.mode) === (state.mode === 2 || isOnlineGame() ? 2 : 1));
   mark("button[data-play]", (b) => b.dataset.play === playKey());
+  document.querySelectorAll(".mode-switch button[data-play]").forEach((b) => {
+    if (!b.dataset.label) b.dataset.label = b.textContent;
+    setText(b, leaveAsked(b.dataset.play) ? "Rostdan?" : b.dataset.label);
+  });
   mark("button[data-opponent]", (b) => b.dataset.opponent === state.opponent);
-  mark("button.opt[data-color]", (b) => b.dataset.color === state.colorChoice);
+  // Boshlangan (yoki davom ettirilayotgan) o'yinda — haqiqiy rang, aks holda tanlov.
+  const color = isComputerGame() && state.moves.length ? state.humanColor : state.colorChoice;
+  mark("button.opt[data-color]", (b) => b.dataset.color === color);
   mark("button[data-level]", (b) => Number(b.dataset.level) === state.level);
   let tag = "";
   if (isComputerGame()) tag = "Kompyuter · " + state.level + "-daraja";
@@ -292,7 +320,7 @@ function setColorChoice(choice) {
   state.colorChoice = ["w", "b", "random"].includes(choice) ? choice : "w";
   saveSettings();
   // Online'da rang faqat o'yin boshlanmaguncha (taklif qiluvchi uchun) o'zgaradi.
-  if (isComputerGame() || (isOnlineGame() && !state.online.started)) resetGame();
+  if (isComputerGame() || (isOnlineGame() && !state.online.started && !state.online.resumeGame)) resetGame();
   else updateSelectionUi();
 }
 
@@ -303,9 +331,31 @@ function setLevel(level) {
   updateSelectionUi();
 }
 
+// Do'st bilan o'yin ketayotganda boshqa rejimga o'tish — taslim bo'lish. Tasodifiy bosish partiyani
+// topshirib qo'ymasin: "Taslim bo'lish" tugmasidagi kabi ikkinchi bosish so'raladi.
+const LEAVE_CONFIRM_MS = 3000;
+
+function leaveAsked(play = null) {
+  const c = state.online.confirmLeave;
+  return Boolean(c && performance.now() < c.until && (play === null || c.play === play));
+}
+
+function confirmLeaveOnline(play) {
+  const o = state.online;
+  if (!isOnlineGame() || !o.started || state.gameOver || o.status !== "connected" || leaveAsked(play)) return true;
+  o.confirmLeave = { play, until: performance.now() + LEAVE_CONFIRM_MS };
+  const timer = setTimeout(refreshOnlineUi, LEAVE_CONFIRM_MS + 50);
+  if (timer && timer.unref) timer.unref();   // faqat testlarda (Node): jarayon shu taymerni kutmasin
+  refreshOnlineUi();
+  return false;
+}
+
 function setPlay(play) {
-  if (play === playKey()) return;
+  if (play === playKey() || !confirmLeaveOnline(play)) return;
+  // Boshlanmagan online o'yin (masalan, do'sti qaytmagan saqlangan partiya) boshqa rejimga ko'chmaydi.
+  const unstarted = isOnlineGame() && !state.online.started;
   if (isOnlineGame()) leaveOnline();
+  if (unstarted && play !== "online") resetGame();
   if (play === "two") {
     state.twoChoice = "two";
     setMode(2);
@@ -464,7 +514,8 @@ const NET_ERRORS = {
   unsupported: "Brauzeringiz online o‘yinni qo‘llab-quvvatlamaydi.",
   full: "Bu o‘yin allaqachon boshlangan.",
   version: "Do‘stingiz saytning boshqa versiyasida — ikkalangiz ham sahifani yangilang.",
-  "id-taken": "Xona ochib bo‘lmadi — qayta urinib ko‘ring.",
+  "id-taken": "Xona ochib bo‘lmadi — bu o‘yin boshqa oynada ochiq bo‘lishi mumkin. Qayta urinib ko‘ring.",
+  replaced: "O‘yin boshqa oynada ochildi. Shu yerda davom ettirish uchun «Qayta urinish»ni bosing.",
   lib: "Online kutubxonasini yuklab bo‘lmadi. Sahifani yangilang.",
   "bad-code": "Kod 6 ta belgidan iborat (masalan, K7Q2XM)."
 };
@@ -549,6 +600,18 @@ function hostRoom() {
   openNet("host", (n) => n.host());
 }
 
+// Boshlangan o'yin xonasini o'sha kod bilan qayta ochadi: do'stidagi havola va kod o'zgarmaydi.
+function reopenRoom(code, game, hostColor) {
+  openNet("host", (n) => n.host(code), {
+    code, link: inviteUrl(pageHref(), code), resumeGame: game, hostColor
+  });
+}
+
+// resumeGame — saqlangan yoki uzilgan partiya raqami: do'st xonani hali ochmagan bo'lsa ham kutamiz.
+function enterRoom(code, resumeGame = 0, token = guestToken(code)) {
+  openNet("guest", (n) => n.join(code, { wait: resumeGame > 0 }), { code, joinCode: code, token, resumeGame }, { token });
+}
+
 function joinRoom(text) {
   const code = normalizeRoomCode(text);
   if (!code) {
@@ -556,19 +619,27 @@ function joinRoom(text) {
     refreshOnlineUi();
     return;
   }
+  // Sahifa yangilangan, do'sti havolani yana bosdi: shu xonadagi tugallanmagan partiya davom etadi.
+  const saved = saves.list().find((e) => e.kind === "online" && e.online.role === "guest" && e.online.code === code);
+  if (saved && !state.online.started) {
+    resumeGame(saved.id);
+    return;
+  }
   if (!isOnlineGame()) setPlay("online");
-  openNet("guest", (n) => n.join(code), { code, joinCode: code }, { token: guestToken(code) });
+  enterRoom(code);
 }
 
 function cancelRoom() {
   closeNet();
   state.online = freshOnline();
-  refreshOnlineUi();
+  resetGame();
 }
 
 // Online'dan chiqish (boshqa rejim tanlanganda): o'yin davom etayotgan bo'lsa — taslim.
+// Aloqa yo'q bo'lsa do'st buni bilmaydi: partiya saqlanib qoladi va keyin davom ettirsa bo'ladi.
 function leaveOnline() {
-  if (state.online.started && !state.gameOver) sendNet(netMsg.resign());
+  if (state.online.started && !state.gameOver && sendNet(netMsg.resign())) dropSave();
+  state.saveId = null;
   closeNet();
   state.online = freshOnline();
   state.opponent = state.soloOpponent;
@@ -583,8 +654,10 @@ function applyJoinCode(code) {
 
 function retryOnline() {
   const o = state.online;
+  const game = o.started ? o.game : o.resumeGame;
   if (o.status === "lost" && net) net.retry();
-  else if (o.role === "guest" && o.code) joinRoom(o.code);
+  else if (o.role === "guest" && o.code) enterRoom(o.code, game, o.token || undefined);
+  else if (o.role === "host" && game) reopenRoom(o.code, game, o.hostColor);
   else hostRoom();
 }
 
@@ -594,6 +667,7 @@ function onNetEvent(ev) {
   if (ev.type === "status") {
     o.status = ev.status;
     if (ev.status === "connected") o.error = "";
+    renderSaves();
   } else if (ev.type === "room") {
     o.code = ev.code;
     o.link = inviteUrl(pageHref(), ev.code);
@@ -613,14 +687,14 @@ function onNetReady() {
   if (o.role === "host") {
     if (!o.started) {
       o.started = true;
-      o.game = 1;
-      o.hostColor = state.humanColor;
+      o.game = o.resumeGame || 1;
+      if (!o.resumeGame) o.hostColor = state.humanColor;
     }
     sendNet(netMsg.start(o.hostColor, o.game, state.moves, state.resignedBy));
-  } else if (state.resignedBy && state.resignedBy === state.humanColor) {
-    // Taslim bo'lish xabari uzilish paytida yo'qolgan bo'lishi mumkin.
-    sendNet(netMsg.resign());
+    // "Qayta o'ynash" uzilish paytida bosilgan bo'lsa, u do'stga yetib bormagan.
+    if (o.localRematch) sendNet(netMsg.rematch());
   }
+  // Mehmon yo'qolgan xabarlarini "start" kelgach yuboradi (applyStart): o'yin almashgan bo'lishi mumkin.
 }
 
 function onNetMessage(m) {
@@ -663,19 +737,27 @@ function onNetMessage(m) {
 // Mehmon: o'yin boshlandi yoki qayta ulangandan keyin holat keldi.
 function applyStart(m) {
   const o = state.online;
-  const sameGame = o.started && m.game === o.game;
+  const sameGame = m.game === (o.started ? o.game : o.resumeGame);
   const local = state.moves.slice();
+  // Uzilish paytidagi taslim va "qayta o'ynash" yo'qolgan bo'lishi mumkin, lekin ular faqat o'sha o'yinga tegishli.
+  const lostResign = sameGame && !m.resigned && state.resignedBy === state.humanColor;
+  const lostRematch = sameGame && o.localRematch;
   o.started = true;
   o.game = m.game;
   o.hostColor = m.hostColor;
   if (!sameGame) {
     o.localRematch = false;
     o.remoteRematch = false;
+    // Xonada endi boshqa o'yin: oldingisi bizsiz tugagan.
+    saves.removeWhere((e) => e.kind === "online" && e.online.code === o.code && e.online.role === o.role);
   }
   state.humanColor = oppositeColor(m.hostColor);
   state.resignedBy = m.resigned || (sameGame ? state.resignedBy : null);
   loadOnlinePosition(m.moves, sameGame, local);
   setOrientation(state.humanColor);
+  if (lostResign) sendNet(netMsg.resign());
+  if (lostRematch) sendNet(netMsg.rematch());
+  renderSaves();
 }
 
 // Pozitsiyani yurishlar ro'yxatidan tiklaydi. allowResend: bizdagi bitta o'z yurishimiz do'stga
@@ -684,10 +766,7 @@ function loadOnlinePosition(moves, allowResend, local = state.moves.slice()) {
   const pos = replayMoves(moves);
   if (!pos) return;
   cancelGrab();
-  state.chain = null;
-  state.pos = pos;
-  state.lastMove = null;
-  state.boardVersion += 1;
+  setPosition(pos);
   updateGameStateFlags();
   renderBoard();
   if (!allowResend) return;
@@ -713,6 +792,7 @@ function startNextOnlineGame() {
 // "Yangi o'yin" tugmasi online'da: o'yin paytida — taslim bo'lish (ikki marta bosiladi), tugagach — qayta o'ynash.
 function onNewGameButton() {
   if (!isOnlineGame()) {
+    dropSave();   // o'yinchi bu partiyadan o'zi voz kechdi
     resetGame();
     return;
   }
@@ -793,12 +873,19 @@ function friendCarry() {
   return { square, piece };
 }
 
+const LEAVE_TEXT = "Rejimni almashtirsangiz, taslim bo‘lasiz — rostdan bo‘lsa, yana bir marta bosing";
+const OFFLINE_TEXT = "Internet uzildi — xona qayta ochilmoqda, havola o‘zgarmaydi…";
+const FRIEND_AWAY_TEXT = "Do‘stingiz kutilmoqda — u ham shu partiyani davom ettirsin…";
+
 function onlineStatusText() {
   const o = state.online;
+  if (leaveAsked()) return LEAVE_TEXT;
   if (o.status === "failed") return o.error || NET_ERRORS.network;
   if (o.status === "lost") return "Aloqa uzildi";
   if (o.status === "reconnecting") return o.role === "host" ? "Do‘stingiz uzildi — kutilmoqda…" : "Aloqa uzildi — qayta ulanmoqda…";
   if (!o.started) {
+    if (o.status === "offline") return OFFLINE_TEXT;
+    if (o.role === "guest" && o.status === "waiting") return FRIEND_AWAY_TEXT;
     if (o.role === "host") return o.code ? "Do‘stingiz kutilmoqda… Kod: " + o.code : "Xona ochilmoqda…";
     return o.role === "guest" ? "Ulanmoqda…" : "Online: do‘stni taklif qiling yoki kod bilan qo‘shiling";
   }
@@ -811,9 +898,12 @@ function onlineStatusText() {
 
 function lobbyStatusText() {
   const o = state.online;
+  if (leaveAsked()) return LEAVE_TEXT + ".";
   if (o.notice) return o.notice;
   if (o.error) return o.error;
   if (o.status === "opening") return "Xona ochilmoqda…";
+  if (o.status === "offline") return OFFLINE_TEXT;
+  if (o.status === "waiting" && o.role === "guest") return FRIEND_AWAY_TEXT;
   if (o.status === "waiting") return "Havolani do‘stingizga yuboring. Do‘stingiz kutilmoqda…";
   if (o.status === "connecting") return "Ulanmoqda…";
   if (o.status === "connected") return "Ulandi! Kamerani yoqing va o‘yinga o‘ting.";
@@ -825,26 +915,44 @@ function lobbyStatusText() {
 function renderLobby() {
   const o = state.online;
   const L = lobbyEls;
-  const hosting = o.role === "host";
+  // Xona ochilmay qolgan bo'lsa, o'yinchi mezbon emas: taklif va kod maydoni qayta chiqadi.
+  const hosting = o.role === "host" && o.status !== "failed";
   // Taklif bilan kelgan yoki ulangan mehmonga rang va "taklif qilish" kerak emas: rangni taklif qiluvchi tanlaydi.
   const guestSide = o.status !== "failed" && (o.role === "guest" || (Boolean(o.joinCode) && !hosting));
   L.inviteCard.hidden = !o.joinCode || hosting;
   setText(L.inviteCode, o.joinCode);
   L.inviteBtn.hidden = hosting || guestSide;
-  L.colorRow.hidden = guestSide;
+  L.colorRow.hidden = guestSide || Boolean(o.resumeGame);   // davom ettirilayotgan o'yinda rang belgilangan
   L.roomBox.hidden = !(hosting && o.code);
   setText(L.roomCode, o.code);
   if (L.roomLink.value !== o.link) L.roomLink.value = o.link;
   L.shareBtn.hidden = !(typeof navigator !== "undefined" && navigator.share);
-  L.joinForm.hidden = hosting || (o.role === "guest" && o.status !== "failed");
+  L.joinForm.hidden = hosting || (o.role === "guest" && o.status !== "failed" && o.status !== "lost");
   setText(L.status, lobbyStatusText());
 }
 
+// Taxta ustidagi oyna: aloqa uzilganda yoki online o'yin hali boshlanmaganda (bosh sahifaga qaytmasdan taklif qilish).
 function renderNetNotice() {
   const o = state.online;
-  const show = isOnlineGame() && state.phase === "game" && (o.status === "lost" || o.status === "failed");
+  const broken = o.status === "lost" || o.status === "failed";
+  const show = isOnlineGame() && state.phase === "game" && !state.cameraLost && (broken || !o.started);
   netNoticeEl.classList.toggle("hidden", !show);
-  if (show) setText(netNoticeText, o.status === "lost" ? "Aloqa uzildi — do‘stingiz qaytmadi." : (o.error || NET_ERRORS.network));
+  if (!show) return;
+  const fresh = !o.started && !o.resumeGame;
+  const hosting = o.role === "host" && o.status !== "failed";
+  const choosing = fresh && (!o.role || o.status === "failed");
+  netRetryBtn.hidden = !broken || (fresh && o.role === "host");
+  netInviteBtn.hidden = !choosing;
+  netJoinForm.hidden = !choosing;
+  netCopyBtn.hidden = netLink.hidden = !(hosting && !o.started && o.code);
+  netCancelBtn.hidden = o.started || !o.role || o.status === "failed";
+  if (netLink.value !== o.link) netLink.value = o.link;
+  let text = lobbyStatusText();
+  if (o.status === "lost") text = "Aloqa uzildi — do‘stingiz qaytmadi.";
+  else if (o.status === "connected") text = "Ulandi — o‘yin boshlanmoqda…";
+  else if (!o.role && !o.error) text = "Do‘stingizni taklif qiling yoki u yuborgan kodni kiriting.";
+  else if (hosting && o.code && !o.notice) text = "Xona kodi: " + o.code + ". " + text;
+  setText(netNoticeText, text);
 }
 
 function refreshOnlineUi() {
@@ -855,9 +963,10 @@ function refreshOnlineUi() {
 function copyInviteLink() {
   const link = state.online.link;
   if (!link) return;
+  const field = state.phase === "game" ? netLink : lobbyEls.roomLink;
   const selectLink = () => {
-    lobbyEls.roomLink.focus();
-    lobbyEls.roomLink.select();
+    field.focus();
+    field.select();
   };
   const clip = typeof navigator !== "undefined" && navigator.clipboard;
   if (!clip || !clip.writeText) {
@@ -933,6 +1042,21 @@ const DRAW_TEXT = {
   kings: "Durang!\n15 yurish davomida faqat damkalar yurdi, hech narsa urilmadi."
 };
 
+// Pozitsiyani butunlay almashtiradi (yangi o'yin, online holat, saqlangan partiya).
+function setPosition(pos) {
+  state.chain = null;
+  state.pos = pos;
+  state.lastMove = lastMoveOf(pos.moves);
+  state.boardVersion += 1;
+}
+
+// Oxirgi yurish yozuvidan yoritiladigan kataklar: qayta ulanganda yoki davom ettirganda ham ko'rinsin.
+function lastMoveOf(moves) {
+  if (moves.length === 0) return null;
+  const [from, ...path] = moves[moves.length - 1].split(/[-:]/).map(parseSquare);
+  return { from, path };
+}
+
 function updateGameStateFlags() {
   const result = evaluatePosition(state.pos);
   state.legal = result.moves;
@@ -952,6 +1076,9 @@ function updateGameStateFlags() {
   } else if (result.status === "draw") {
     state.gameOver = true;
     state.gameOverText = DRAW_TEXT[result.reason];
+  } else if (isOnlineGame() && state.moves.length >= MAX_PLIES) {
+    state.gameOver = true;
+    state.gameOverText = "Durang!\nOnline o‘yin uchun eng ko‘p yurishlar soniga yetildi.";
   } else {
     state.gameOver = false;
     state.gameOverText = "";
@@ -959,6 +1086,137 @@ function updateGameStateFlags() {
   if (state.gameOver) state.mustSquares = [];
 
   updateGameOverUi();
+  persistGame();
+}
+
+// ---------- Tugallanmagan partiyalar ----------
+// Har yurishdan keyin brauzer xotirasiga yoziladi: internet uzilsa yoki sahifa qotib qolsa, o'yin yo'qolmaydi.
+// O'yin tugashi bilan yozuv o'chadi; 1 hafta o'ynalmaganini saves.js o'zi o'chiradi.
+let saves = createSaves();
+
+function setSaves(next) {
+  saves = next;
+}
+
+function dropSave() {
+  if (state.saveId) saves.remove(state.saveId);
+  state.saveId = null;
+}
+
+function persistGame() {
+  if (state.gameOver) {
+    dropSave();
+    return;
+  }
+  const o = state.online;
+  const online = isOnlineGame();
+  if (state.moves.length === 0 || (online && !o.started)) return;
+  if (online) state.saveId = onlineSaveId(o);
+  else if (!state.saveId) state.saveId = makeSaveId();
+  const entry = {
+    id: state.saveId, kind: playKey(), moves: state.moves, humanColor: state.humanColor, level: state.level
+  };
+  if (online) entry.online = { role: o.role, code: o.code, token: o.token, game: o.game, hostColor: o.hostColor };
+  saves.put(entry);
+}
+
+// Bosh sahifadagi ro'yxat. Matnlar textContent orqali yoziladi (xotiradagi ma'lumot HTML bo'lib qolmasin).
+function renderSaves() {
+  if (state.phase === "game") return;
+  const list = saves.list();
+  savedGamesEl.hidden = list.length === 0;
+  savedListEl.innerHTML = "";
+  list.forEach((entry) => {
+    const make = (tag, className, text) => {
+      const el = document.createElement(tag);
+      el.className = className;
+      el.textContent = text;
+      return el;
+    };
+    const current = entry.id === state.saveId && !(isOnlineGame() && state.online.status === "failed");
+    const row = make("li", "saved-row" + (current ? " current" : ""), "");
+    const info = make("div", "saved-info", "");
+    info.appendChild(make("strong", "", saveTitle(entry)));
+    info.appendChild(make("span", "", saveDetails(entry)));
+    const go = make("button", "opt saved-go", current ? "Tanlandi" : "Davom ettirish");
+    go.type = "button";
+    go.addEventListener("click", () => onResumeButton(entry.id));
+    const del = make("button", "saved-del", "×");
+    del.type = "button";
+    del.title = "O‘chirish";
+    del.setAttribute("aria-label", "Partiyani o‘chirish: " + saveTitle(entry));
+    del.addEventListener("click", () => deleteSave(entry.id));
+    row.appendChild(info);
+    row.appendChild(go);
+    row.appendChild(del);
+    savedListEl.appendChild(row);
+  });
+}
+
+function deleteSave(id) {
+  const current = id === state.saveId;
+  saves.remove(id);
+  if (current && isOnlineGame()) {
+    if (state.online.started) sendNet(netMsg.resign());   // do'st bekorga kutmasin
+    cancelRoom();
+  } else if (current) {
+    resetGame();
+  }
+  renderSaves();
+}
+
+// Saqlangan partiyani taxtaga qaytaradi; online bo'lsa, o'sha xonaga ulanadi. Kamera bilan ishi yo'q.
+function resumeGame(id) {
+  const entry = saves.get(id);
+  const pos = entry && replayMoves(entry.moves);
+  if (!pos) {
+    saves.remove(id);
+    setText(savedErrorEl, "Bu partiyani tiklab bo‘lmadi — u o‘chirildi yoki muddati tugagan.");
+    renderSaves();
+    return false;
+  }
+  setText(savedErrorEl, "");
+  closeNet();
+  state.online = freshOnline();
+  state.computerError = "";
+  state.resignedBy = null;
+  state.level = entry.level;
+  state.humanColor = entry.humanColor;
+  if (entry.kind === "two") {
+    state.twoChoice = "two";
+    state.opponent = state.soloOpponent;
+  } else if (entry.kind === "online") {
+    state.twoChoice = "online";
+    state.opponent = "online";
+  } else {
+    state.opponent = state.soloOpponent = entry.kind;
+  }
+  state.saveId = entry.id;
+  setMode(entry.kind === "two" ? 2 : 1);
+  setPosition(pos);
+  updateGameStateFlags();
+  renderBoard();
+  if (entry.kind === "online") {
+    const s = entry.online;
+    if (s.role === "host") reopenRoom(s.code, s.game, s.hostColor);
+    else enterRoom(s.code, s.game, s.token || undefined);
+  }
+  renderSaves();
+  maybeStartComputerTurn();
+  return true;
+}
+
+function onResumeButton(id) {
+  // Do'st bilan boshlanib bo'lgan boshqa o'yin ketayotgan bo'lsa, uni jimgina tashlab ketmaymiz.
+  if (id !== state.saveId && !confirmLeaveOnline("resume")) return;
+  if (id !== state.saveId) {
+    if (isOnlineGame()) leaveOnline();
+    if (!resumeGame(id)) return;
+  } else if (isOnlineGame() && state.online.status === "failed") {
+    retryOnline();
+  }
+  if (state.cameraLost) restartCamera();
+  else if (!state.cameraOn) enableCamera();
 }
 
 function updateGameOverUi() {
@@ -1128,12 +1386,10 @@ function resetGame() {
   cancelComputer();
   state.computerError = "";
   cancelGrab();
-  state.chain = null;
-  state.pos = initialPosition();
-  state.lastMove = null;
+  setPosition(initialPosition());
   state.notice = "";
-  state.boardVersion += 1;
   state.resignedBy = null;
+  state.saveId = null;   // yangi partiya; tashlab ketilgani xotirada qoladi
   state.humanColor = state.colorChoice === "random"
     ? (Math.random() < 0.5 ? "w" : "b")
     : state.colorChoice;
@@ -1142,6 +1398,7 @@ function resetGame() {
   renderBoard();
   updateSelectionUi();
   updateStatusLine();
+  renderSaves();
   maybeStartComputerTurn();
 }
 
@@ -1223,7 +1480,7 @@ function colorName(color) {
 }
 
 function updateStatusLine() {
-  const cameraText = state.cameraOn ? "YOQILDI" : "O‘CHIQ";
+  const cameraText = state.cameraLost ? "UZILDI" : (state.cameraOn ? "YOQILDI" : "O‘CHIQ");
   let text;
   if (state.mode === 2) {
     const part = (t) => colorName(t.color) + ": " + (t.handDetected ? (t.pinch ? "ushlab turibdi" : "qo‘l bor") : "qo‘l yo‘q");
@@ -1238,6 +1495,7 @@ function updateStatusLine() {
   if (isOnlineGame()) text = onlineStatusText() + " | " + text;
   if (state.computerError) text += " | " + state.computerError;
   if (state.trackingError) text += " | Xato: " + state.trackingError;
+  else if (state.cameraOn && !state.modelReady) text += " | " + MODEL_LOADING_TEXT;
   // O'yinchi uchun eng muhim gap boshida turadi.
   if (!state.gameOver) {
     if (noticeActive()) text = state.notice + " | " + text;
@@ -1250,6 +1508,7 @@ function updateStatusLine() {
   setText(newGameBtn, newGameLabel());
   newGameBtn.disabled = isOnlineGame() && !state.online.started;
   renderNetNotice();
+  camNoticeEl.classList.toggle("hidden", !(state.cameraLost && state.phase === "game"));
 
   if (state.mode === 2) {
     ["w", "b"].forEach((color) => {
@@ -1490,6 +1749,7 @@ function drawSkeleton(ctx, pts, lineColor, dotColor, width = 2) {
 
 function onHandResults(results) {
   const now = performance.now();
+  state.modelReady = true;
   state.perf.results += 1;
   if (state.phase === "warmup") drawMirror(results);
 
@@ -1542,6 +1802,7 @@ function drawMirror(results) {
   });
 }
 
+const MODEL_LOADING_TEXT = "Qo‘l modeli yuklanmoqda…";
 const WARMUP_TEXT = [
   "Qo‘lingizni kameraga ko‘rsating",
   "Qo‘l topildi — endi chimching",
@@ -1577,7 +1838,17 @@ function renderWarmup() {
     el.classList.toggle("done", i < step);
     el.classList.toggle("current", i === step);
   });
-  setText(mirrorState, state.phase === "warmup" ? WARMUP_TEXT[step] : "Kamera o‘chiq");
+  let text = "Kamera o‘chiq";
+  if (state.phase === "warmup") {
+    text = WARMUP_TEXT[step];
+    // Birinchi natijagacha model internetdan yuklanadi: qo'l ko'rsatish hali foyda bermaydi.
+    if (state.trackingError) text = "Qo‘l modeli yuklanmadi";
+    else if (!state.modelReady) text = MODEL_LOADING_TEXT;
+    setText(startError, state.trackingError
+      ? "Qo‘l modelini yuklab bo‘lmadi. Internetni tekshirib, sahifani yangilang."
+      : "");
+  }
+  setText(mirrorState, text);
 }
 
 function startWarmup() {
@@ -1612,7 +1883,8 @@ function enterGame() {
 }
 
 function onRailButton() {
-  if (state.phase === "warmup") enterGame();
+  if (state.cameraLost) restartCamera();
+  else if (state.phase === "warmup") enterGame();
   else enableCamera();
 }
 
@@ -1647,14 +1919,14 @@ let lastDebugTs = 0;
 
 function uiStateKey() {
   const parts = [state.mode, state.turn, state.boardVersion, state.drag.active, noticeActive(),
-    state.gameOver, state.cameraOn, state.trackingError, state.showShadow, state.orientation,
+    state.gameOver, state.cameraOn, state.cameraLost, state.modelReady, state.trackingError, state.showShadow, state.orientation,
     state.opponent, state.level, state.thinking, state.computerError,
     state.robot ? state.robot.phase + state.robot.hop : ""];
   if (isOnlineGame()) {
     const o = state.online;
     const friend = friendCarry();
     parts.push(o.status, o.started, o.game, o.localRematch, o.remoteRematch, o.error, state.resignedBy,
-      performance.now() < o.confirmResignUntil, friend ? friend.square.row + "," + friend.square.col : "");
+      performance.now() < o.confirmResignUntil, leaveAsked(), friend ? friend.square.row + "," + friend.square.col : "");
   }
   trackersInUse().forEach((t) => parts.push(t.resultSeq, t.handDetected, t.pinch));
   return parts.join("|");
@@ -1681,8 +1953,8 @@ function animationLoop(ts) {
   updateRobot(ts);
   updateCursorAndHover(ts);
 
-  if (state.phase === "warmup") {
-    updateWarmup(ts);
+  if (state.phase !== "game") {
+    if (state.phase === "warmup") updateWarmup(ts);
     trackersInUse().forEach((tr) => { tr.prevPinch = tr.pinch; });
     requestAnimationFrame(animationLoop);
     return;
@@ -1758,6 +2030,7 @@ function attachPanelVideos() {
 }
 
 async function enableCamera() {
+  if (enableCameraBtn.disabled) return;   // allaqachon ochilmoqda
   startError.textContent = "";
   sfx.unlock();
 
@@ -1771,36 +2044,8 @@ async function enableCamera() {
   setText(mirrorState, "Brauzer ruxsat so‘ramoqda");
 
   try {
-    hands = new window.Hands({
-      locateFile: (file) => "https://cdn.jsdelivr.net/npm/@mediapipe/hands@" + HANDS_VERSION + "/" + file
-    });
-
-    hands.setOptions({
-      maxNumHands: state.mode,
-      // 1 = to'liq model: qo'lni aniqroq topadi va barmoq nuqtalari kamroq titraydi.
-      modelComplexity: 1,
-      minDetectionConfidence: 0.6,
-      minTrackingConfidence: 0.5
-    });
-
-    hands.onResults(onHandResults);
-
-    camera = new window.Camera(webcamEl, {
-      onFrame: async () => {
-        try {
-          await hands.send({ image: webcamEl });
-          state.trackingError = "";
-        } catch (err) {
-          if (!state.trackingError) console.error("MediaPipe Hands xatosi:", err);
-          state.trackingError = "qo‘l modelini ishga tushirib bo‘lmadi (internetni tekshiring)";
-        }
-      },
-      width: 640,
-      height: 480
-    });
-
-    await camera.start();
-
+    createHands();
+    await startCamera();
     state.cameraOn = true;
     attachPanelVideos();
     startWarmup();
@@ -1816,6 +2061,91 @@ async function enableCamera() {
     setText(mirrorState, "Kamera o‘chiq");
     startError.textContent = cameraErrorMessage(err);
   }
+}
+
+function createHands() {
+  if (hands) return;
+  hands = new window.Hands({
+    locateFile: (file) => "https://cdn.jsdelivr.net/npm/@mediapipe/hands@" + HANDS_VERSION + "/" + file
+  });
+  hands.setOptions({
+    maxNumHands: state.mode,
+    // 1 = to'liq model: qo'lni aniqroq topadi va barmoq nuqtalari kamroq titraydi.
+    modelComplexity: 1,
+    minDetectionConfidence: 0.6,
+    minTrackingConfidence: 0.5
+  });
+  hands.onResults(onHandResults);
+}
+
+// Kamera oqimini ochadi (qayta yoqishda ham). Har safar yangi Camera: eskisining sikli to'xtamaydi,
+// lekin kadrlari endi modelga yuborilmaydi.
+async function startCamera() {
+  const mine = new window.Camera(webcamEl, {
+    onFrame: async () => {
+      if (camera !== mine || state.cameraLost) return;
+      try {
+        await hands.send({ image: webcamEl });
+        state.trackingError = "";
+      } catch (err) {
+        if (!state.trackingError) console.error("MediaPipe Hands xatosi:", err);
+        state.trackingError = "qo‘l modelini ishga tushirib bo‘lmadi (internetni tekshiring)";
+      }
+    },
+    width: 640,
+    height: 480
+  });
+  camera = mine;
+  await mine.start();
+  state.cameraLost = false;
+  watchCameraStream();
+}
+
+// Kamera sug'urilsa yoki ruxsat olib qo'yilsa, brauzer faqat "ended" hodisasini beradi.
+function watchCameraStream() {
+  const stream = webcamEl.srcObject;
+  const track = stream && stream.getVideoTracks && stream.getVideoTracks()[0];
+  if (!track) return;
+  track.addEventListener("ended", () => {
+    if (webcamEl.srcObject === stream) onCameraLost();
+  });
+  if (track.readyState === "ended") onCameraLost();
+}
+
+const CAMERA_LOST_TEXT = "Kamera uzildi. Uni qayta ulab, tugmani bosing — o‘yin qolgan joyidan davom etadi.";
+
+function onCameraLost() {
+  if (state.cameraLost) return;
+  state.cameraLost = true;
+  cancelGrab();
+  Object.values(trackers).forEach(resetTracker);
+  handCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+  setText(camNoticeText, CAMERA_LOST_TEXT);
+  if (state.phase === "warmup") {
+    state.phase = "start";
+    state.warmup = { step: 0, enterAt: 0 };
+    mirrorEl.classList.remove("live");
+    setText(enableCameraBtn, "Kamerani qayta yoqish");
+    setText(startError, CAMERA_LOST_TEXT);
+    renderWarmup();
+  }
+  updateStatusLine();
+}
+
+async function restartCamera() {
+  const inGame = state.phase === "game";
+  camRetryBtn.disabled = enableCameraBtn.disabled = true;
+  setText(startError, "");
+  try {
+    await startCamera();
+    attachPanelVideos();
+    if (!inGame) startWarmup();
+  } catch (err) {
+    console.error("Kamerani qayta yoqishda xato:", err);
+    setText(inGame ? camNoticeText : startError, cameraErrorMessage(err));
+  }
+  camRetryBtn.disabled = enableCameraBtn.disabled = false;
+  updateStatusLine();
 }
 
 function cameraErrorMessage(err) {
@@ -1914,6 +2244,16 @@ function boot() {
   });
   netRetryBtn.addEventListener("click", retryOnline);
   netLocalBtn.addEventListener("click", () => setPlay("two"));
+  netInviteBtn.addEventListener("click", hostRoom);
+  netCancelBtn.addEventListener("click", cancelRoom);
+  netCopyBtn.addEventListener("click", copyInviteLink);
+  netJoinForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    joinRoom(netJoinInput.value);
+  });
+  camRetryBtn.addEventListener("click", restartCamera);
+  // Uzoq ochiq turgan bosh sahifa: ro'yxatdagi vaqtlar yangilanadi, muddati o'tgani o'chadi.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) renderSaves(); });
   soundBtn.addEventListener("click", toggleSound);
   debugBtn.addEventListener("click", toggleDebug);
   shadowBtn.addEventListener("click", toggleShadow);
@@ -1953,19 +2293,16 @@ function boot() {
 
 boot();
 
-// Faqat testlar uchun (tests/*.test.js): o'yin holatiga tashqaridan qarash va kadrlarni qo'lda yuborish.
-// Testlar uchun: istalgan pozitsiyani o'rnatish.
-function setPosition(pos) {
+// Faqat testlar uchun (tests/*.test.js): o'yin holatiga tashqaridan qarash, istalgan pozitsiyani o'rnatish
+// va kadrlarni qo'lda yuborish.
+function placePosition(pos) {
   cancelGrab();
-  state.chain = null;
-  state.pos = pos;
-  state.lastMove = null;
-  state.boardVersion += 1;
+  setPosition(pos);
   updateGameStateFlags();
 }
 
 export const __test = {
-  setPosition,
+  setPosition: placePosition,
   setOrientation,
   state,
   openHelp, closeHelp, toggleHelp,
@@ -1986,5 +2323,6 @@ export const __test = {
   updateInteractionTransitions,
   drawHandShadows,
   startWarmup,
+  setSaves, renderSaves, resumeGame, deleteSave, onCameraLost, renderNetNotice, renderLobby,
   animationLoop
 };
